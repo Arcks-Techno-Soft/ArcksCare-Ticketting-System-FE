@@ -93,6 +93,7 @@ export const ISSUE_CATEGORIES_BY_PRODUCT: Partial<
     "Touch Cable Issue",
     "Display Adaptor Issue",
     "Extension Box Issue",
+    "Printer",
     "Other",
   ],
 };
