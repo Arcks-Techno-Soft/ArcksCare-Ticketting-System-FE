@@ -99,6 +99,30 @@ export function fmtIstDateDMY(input: DateInput): string {
   return `${get("day")}-${get("month")}-${get("year")}`;
 }
 
+/** Midnight UTC of the IST calendar day `d` falls on, for day arithmetic. */
+function istDayUtc(d: Date): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: IST_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  return Date.UTC(get("year"), get("month") - 1, get("day"));
+}
+
+/**
+ * "Today" / "1 day ago" / "6 days ago" — age in IST calendar days (not 24h
+ * blocks), so a ticket from 11 pm yesterday reads "1 day ago". Never caps.
+ */
+export function fmtIstDaysAgo(input: DateInput): string {
+  const d = toDate(input);
+  if (!d) return "—";
+  const days = Math.round((istDayUtc(new Date()) - istDayUtc(d)) / 86_400_000);
+  if (days <= 0) return "Today";
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
 /** "19 May" — short date label for chart axes etc. (IST-converted) */
 export function fmtIstDateShort(input: DateInput): string {
   const d = toDate(input);
