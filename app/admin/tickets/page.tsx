@@ -729,7 +729,7 @@ export default function AdminTicketsPage() {
                     </Td>
                     {isSuper && (
                       <Td>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 whitespace-nowrap">
                           {t.status !== "CLOSED" && (
                             <button
                               type="button"
@@ -896,11 +896,13 @@ function ChevronSelect({
 }
 
 function Th({ children }: { children: React.ReactNode }) {
-  return <th className="px-5 py-3.5 font-medium">{children}</th>;
+  return <th className="px-3 py-3.5 font-medium first:pl-5 last:pr-5">{children}</th>;
 }
 
+// Tighter side padding (edges keep px-5) so all 9 columns, Actions
+// included, fit the max-w-7xl page without horizontal scrolling.
 function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-5 py-4 align-top">{children}</td>;
+  return <td className="px-3 py-4 align-top first:pl-5 last:pr-5">{children}</td>;
 }
 
 function SkeletonRows() {
@@ -909,7 +911,7 @@ function SkeletonRows() {
       {Array.from({ length: 4 }).map((_, i) => (
         <tr key={i} className="animate-pulse">
           {Array.from({ length: 8 }).map((_, j) => (
-            <td key={j} className="px-5 py-4">
+            <td key={j} className="px-3 py-4 first:pl-5 last:pr-5">
               <div className="h-3 w-3/4 rounded bg-line" />
             </td>
           ))}
