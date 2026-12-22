@@ -1,17 +1,36 @@
 "use client";
 
 /**
- * DeleteTicketDialog — Admin/Owner soft-delete confirmation.
+ * DeleteTicketDialog — Admin / Super Admin soft-delete confirmation.
  *
- * Deleting is destructive (the ticket disappears from every list), so the admin
- * must type the exact reference to enable the red Delete button. An optional
- * reason is recorded. Soft delete: the row is retained for audit/recovery.
+ * Deleting hides the ticket from every list, so the admin must type the exact
+ * reference AND pick a reason (free text required for "Other") before the red
+ * Delete button enables. Soft delete: the row is kept, the reason is shown on
+ * the Deleted Tickets page, and a Super Admin can restore it from there.
  */
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import { Button } from "@/components/ui/Button";
 import { API_BASE_URL } from "@/lib/auth";
+import { DELETE_REASONS, OTHER_REASON_MIN, isDeleteReasonValid } from "@/lib/delete-reasons";
+
+/** FastAPI errors: `detail` is a string, or (422) a list of {msg}. */
+export function apiErrorMessage(raw: string, status: number): string {
+  try {
+    const detail = JSON.parse(raw).detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail) && detail.length) {
+      return detail
+        .map((d) => String(d?.msg ?? "").replace(/^Value error, /, ""))
+        .filter(Boolean)
+        .join(" ");
+    }
+  } catch {
+    /* not JSON */
+  }
+  return raw.slice(0, 200) || `Request failed (${status})`;
+}
 
 type Props = {
   open: boolean;
@@ -24,6 +43,7 @@ type Props = {
 
 export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDeleted }: Props) {
   const [confirmText, setConfirmText] = useState("");
+  const [reasonCode, setReasonCode] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +51,7 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
   useEffect(() => {
     if (!open) return;
     setConfirmText("");
+    setReasonCode("");
     setReason("");
     setError(null);
   }, [open]);
@@ -43,22 +64,22 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
   }, [open, onClose]);
 
   const matches = confirmText.trim().toUpperCase() === reference.toUpperCase();
+  const isOther = reasonCode === "OTHER";
+  const reasonOk = isDeleteReasonValid(reasonCode, reason);
+  const canDelete = matches && reasonOk;
 
   const handleDelete = async () => {
-    if (!matches) return;
+    if (!canDelete) return;
     setSubmitting(true);
     setError(null);
     try {
       const res = await authFetch(`${API_BASE_URL}/api/v1/admin/tickets/${reference}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: reason.trim() || null }),
+        body: JSON.stringify({ reason_code: reasonCode, reason: reason.trim() || null }),
       });
       if (!res.ok) {
-        const t = await res.text();
-        let msg = `${res.status}`;
-        try { msg = JSON.parse(t).detail ?? msg; } catch { msg = t.slice(0, 200); }
-        throw new Error(msg);
+        throw new Error(apiErrorMessage(await res.text(), res.status));
       }
       onDeleted();
     } catch (e) {
@@ -100,8 +121,9 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
 
           <div className="px-6 py-5">
             <p className="text-[13.5px] leading-relaxed text-ink-muted">
-              This removes the ticket from every list, regardless of status. It&apos;s
-              recoverable by support, but staff and customers will no longer see it.
+              This removes the ticket from every list, regardless of status. Nothing is
+              erased: it moves to Deleted Tickets with your reason, and a Super Admin
+              can restore it from there.
             </p>
 
             <label htmlFor="del-confirm" className="mt-4 block text-[12.5px] font-medium text-ink">
@@ -116,17 +138,54 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
               className="mt-1 w-full rounded-xl2 border border-line bg-white px-3.5 py-2.5 font-mono text-[14px] text-ink focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/15"
             />
 
-            <label htmlFor="del-reason" className="mt-4 block text-[12.5px] font-medium text-ink">
-              Reason <span className="text-ink-subtle">(optional)</span>
+            <label htmlFor="del-reason-code" className="mt-4 block text-[12.5px] font-medium text-ink">
+              Reason <span className="text-red-600">*</span>
             </label>
-            <textarea
-              id="del-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={2}
-              placeholder="Why is this ticket being deleted?"
+            <select
+              id="del-reason-code"
+              value={reasonCode}
+              onChange={(e) => setReasonCode(e.target.value)}
               className="mt-1 w-full rounded-xl2 border border-line bg-white px-3.5 py-2.5 text-[14px] text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10"
-            />
+            >
+              <option value="" disabled>
+                Choose a reason…
+              </option>
+              {DELETE_REASONS.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+
+            {reasonCode && (
+              <>
+                <label htmlFor="del-reason" className="mt-3 block text-[12.5px] font-medium text-ink">
+                  {isOther ? (
+                    <>
+                      Describe the reason <span className="text-red-600">*</span>
+                    </>
+                  ) : (
+                    <>
+                      Note <span className="text-ink-subtle">(optional)</span>
+                    </>
+                  )}
+                </label>
+                <textarea
+                  id="del-reason"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  placeholder={isOther ? "Why is this ticket being deleted?" : "Anything else worth recording?"}
+                  className="mt-1 w-full rounded-xl2 border border-line bg-white px-3.5 py-2.5 text-[14px] text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10"
+                />
+                {isOther && !reasonOk && (
+                  <p className="mt-1 text-[12px] text-ink-subtle">
+                    At least {OTHER_REASON_MIN} characters.
+                  </p>
+                )}
+              </>
+            )}
 
             {error && <p className="mt-3 text-[13px] text-red-600">{error}</p>}
           </div>
@@ -137,10 +196,10 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
               type="button"
               variant="danger"
               loading={submitting}
-              disabled={!matches}
+              disabled={!canDelete}
               onClick={handleDelete}
             >
-              Delete permanently
+              Delete ticket
             </Button>
           </div>
         </motion.div>

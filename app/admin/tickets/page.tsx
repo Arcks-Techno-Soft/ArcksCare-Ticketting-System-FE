@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 
-import { useAuth, API_BASE_URL, isSuperAdmin } from "@/lib/auth";
+import { useAuth, API_BASE_URL, isAdminLevel, isSuperAdmin } from "@/lib/auth";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { DashboardViewTabs } from "@/components/admin/dashboard-tabs";
 import { StatusBadge, SeverityBadge, WarrantyBadge, HoldBadge, HoldReason } from "@/components/admin/status-badge";
@@ -92,11 +92,12 @@ type TicketListResponse = {
 export default function AdminTicketsPage() {
   const router = useRouter();
   const { ready, user, authFetch } = useAuth();
-  // Quick close + quick delete are RESERVED super-admin actions (close from any
-  // status = force-close; delete = soft-delete), so the entire Actions column
-  // is super-admin only.
+  // Quick close stays a Super Admin shortcut here; quick delete (soft-delete
+  // with a required reason) is Admin-level, so the Actions column shows for
+  // Admin + Super Admin and the Close link only for Super Admin.
   const isSuper = isSuperAdmin(user?.role);
-  // Quick close/delete (Super Admin) — actionRef is the row being acted on.
+  const canDelete = isAdminLevel(user?.role);
+  // Quick close/delete — actionRef is the row being acted on.
   const [actionRef, setActionRef] = useState<string | null>(null);
   const [actionMode, setActionMode] = useState<"close" | "delete" | null>(null);
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
@@ -628,7 +629,7 @@ export default function AdminTicketsPage() {
                 <Th>Status</Th>
                 <Th>Warranty</Th>
                 <Th>Created</Th>
-                {isSuper && <Th>Actions</Th>}
+                {canDelete && <Th>Actions</Th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -636,7 +637,7 @@ export default function AdminTicketsPage() {
                 <SkeletonRows />
               ) : tickets.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuper ? 9 : 8} className="px-5 py-12 text-center text-ink-subtle">
+                  <td colSpan={canDelete ? 9 : 8} className="px-5 py-12 text-center text-ink-subtle">
                     {error ? error : "No tickets match these filters."}
                   </td>
                 </tr>
@@ -727,10 +728,10 @@ export default function AdminTicketsPage() {
                         {fmtIstDaysAgo(t.created_at)}
                       </div>
                     </Td>
-                    {isSuper && (
+                    {canDelete && (
                       <Td>
                         <div className="flex items-center gap-3 whitespace-nowrap">
-                          {t.status !== "CLOSED" && (
+                          {isSuper && t.status !== "CLOSED" && (
                             <button
                               type="button"
                               className="text-[12.5px] font-medium text-red-600 hover:text-red-700"
@@ -774,10 +775,10 @@ export default function AdminTicketsPage() {
         />
       </section>
 
-      {isSuper && actionRef && (
+      {canDelete && actionRef && (
         <>
           <CloseTicketDialog
-            open={actionMode === "close"}
+            open={isSuper && actionMode === "close"}
             reference={actionRef}
             authFetch={authFetch}
             onClose={() => setActionMode(null)}

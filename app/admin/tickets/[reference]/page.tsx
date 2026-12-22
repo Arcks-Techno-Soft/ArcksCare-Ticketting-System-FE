@@ -45,6 +45,7 @@ import { Input, Label, Select } from "@/components/ui/Field";
 import { ShipPartsDialog } from "@/components/admin/ship-parts-dialog";
 import { CloseTicketDialog } from "@/components/admin/close-ticket-dialog";
 import { DeleteTicketDialog } from "@/components/admin/delete-ticket-dialog";
+import { DELETE_REASON_LABEL } from "@/lib/delete-reasons";
 import { HoldDialog } from "@/components/admin/hold-dialog";
 import { fmtIst, fmtIstDate } from "@/lib/format-date";
 
@@ -1078,12 +1079,12 @@ export default function TicketDetailPage() {
   const canModerate = isAdminLevel(user.role) || user.role === "MANAGER";
   // Admin-level = ADMIN or SUPER_ADMIN (general admin powers).
   const adminLevel = isAdminLevel(user.role);
-  // Closing is Manager-level; deleting stays super-admin-only.
+  // Closing is Manager-level; deleting (with a required reason) is Admin-level.
   const canClose = isManagerLevel(user.role);
-  // Soft-delete is the last RESERVED super-admin power on this screen. Plain
-  // ADMINs must NOT have it. (Force-close became Admin-level on 2026-09-04, and
-  // waiving below the service-fee minimum AND editing charges outside the
-  // RESOLVING window are both Admin-level too — all three use adminLevel.)
+  // Soft-delete became Admin-level on 2026-12-22 (it was Super-Admin-only);
+  // Managers still can't. Restoring a deleted ticket stays Super Admin, on the
+  // Deleted Tickets page. isSuper only labels the controls box now.
+  const canDelete = adminLevel;
   const isSuper = isSuperAdmin(user.role);
   // Customer + address stay correctable by Admin/Manager or the assigned
   // engineer until the ticket is CLOSED (after which the record is signed off).
@@ -1435,7 +1436,7 @@ export default function TicketDetailPage() {
                 error={coEngError}
               />
             )}
-            {/* Manager-level force-close; soft-delete stays super-admin-only. */}
+            {/* Manager-level force-close; Admin-level soft-delete. */}
             {canClose && (
               <div className="rounded-xl2 border border-red-200 bg-red-50/40 p-5">
                 <p className="text-[11px] uppercase tracking-[0.16em] text-red-600">
@@ -1457,7 +1458,7 @@ export default function TicketDetailPage() {
                       Close ticket
                     </Button>
                   )}
-                  {isSuper && (
+                  {canDelete && (
                     <Button
                       type="button"
                       variant="danger"
@@ -1471,8 +1472,8 @@ export default function TicketDetailPage() {
                 </div>
                 <p className="mt-2 text-[11.5px] text-ink-subtle">
                   Closing reviews what&apos;s pending first.
-                  {isSuper
-                    ? " Deleting hides the ticket everywhere (recoverable by support)."
+                  {canDelete
+                    ? " Deleting needs a reason and hides the ticket everywhere; a Super Admin can restore it from Deleted Tickets."
                     : ""}
                 </p>
               </div>
@@ -3554,8 +3555,13 @@ function labelForEvent(e: TicketEvent): string {
       return p.reason ? `Force-closed by admin — ${p.reason}` : "Force-closed by admin";
     }
     case "DELETED": {
-      const p = (e.payload as { reason?: string } | null) ?? {};
-      return p.reason ? `Deleted by admin — ${p.reason}` : "Deleted by admin";
+      const p = (e.payload as { reason?: string; reason_code?: string } | null) ?? {};
+      const label = p.reason_code && p.reason_code !== "OTHER" ? DELETE_REASON_LABEL[p.reason_code] : null;
+      const why = [label, p.reason].filter(Boolean).join(" — ");
+      return why ? `Deleted — ${why}` : "Deleted";
+    }
+    case "RESTORED": {
+      return e.note ? `Restored by Super Admin — ${e.note}` : "Restored by Super Admin";
     }
     case "PARTS_SHIPPED": {
       const p = (e.payload as { courier?: string; item_count?: number } | null) ?? {};
