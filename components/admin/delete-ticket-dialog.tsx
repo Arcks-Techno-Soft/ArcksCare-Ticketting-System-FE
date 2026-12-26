@@ -122,7 +122,7 @@ export function DeleteTicketDialog({ open, reference, authFetch, onClose, onDele
           <div className="px-6 py-5">
             <p className="text-[13.5px] leading-relaxed text-ink-muted">
               This removes the ticket from every list, regardless of status. Nothing is
-              erased: it moves to Deleted Tickets with your reason, and a Super Admin
+              erased: it moves to Cancelled Tickets with your reason, and a Super Admin
               can restore it from there.
             </p>
 

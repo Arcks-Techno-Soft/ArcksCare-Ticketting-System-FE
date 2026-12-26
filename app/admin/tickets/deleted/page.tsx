@@ -87,7 +87,7 @@ export default function DeletedTicketsPage() {
       setRows((await res.json()) as DeletedTicket[]);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load deleted tickets");
+      setError(e instanceof Error ? e.message : "Failed to load cancelled tickets");
     } finally {
       setLoading(false);
     }
@@ -100,8 +100,8 @@ export default function DeletedTicketsPage() {
   const exportCsv = () => {
     if (!rows || rows.length === 0) return;
     const headers = [
-      "reference", "business_name", "status_at_deletion", "created_at_ist",
-      "deleted_at_ist", "deleted_by", "deleted_by_role", "reason", "reason_note",
+      "reference", "business_name", "status_at_cancellation", "created_at_ist",
+      "cancelled_at_ist", "cancelled_by", "cancelled_by_role", "reason", "reason_note",
     ];
     const data = rows.map((r) => [
       r.reference,
@@ -115,7 +115,7 @@ export default function DeletedTicketsPage() {
       r.reason ?? "",
     ]);
     const range = dateFrom || dateTo ? `${dateFrom || "start"}_${dateTo || "today"}` : "all";
-    downloadCsv(`deleted_tickets_${range}.csv`, toCsv(headers, data));
+    downloadCsv(`cancelled_tickets_${range}.csv`, toCsv(headers, data));
   };
 
   if (!ready || !user || !allowed) return null;
@@ -127,7 +127,7 @@ export default function DeletedTicketsPage() {
           <div>
             <p className="text-[12px] uppercase tracking-[0.18em] text-ink-subtle">Tickets</p>
             <h1 className="mt-2 font-display text-4xl font-medium tracking-tightest text-ink">
-              Deleted tickets
+              Cancelled tickets
             </h1>
             <p className="mt-1 text-[13.5px] text-ink-muted">
               Hidden from every list but never erased · times shown in IST
@@ -161,7 +161,7 @@ export default function DeletedTicketsPage() {
             ))}
           </select>
           <label className="flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-            Deleted from
+            Cancelled from
             <input
               type="date"
               value={dateFrom}
@@ -196,7 +196,7 @@ export default function DeletedTicketsPage() {
           )}
           {rows && (
             <p className="ml-auto text-[13px] text-ink-muted">
-              <span className="font-medium text-ink">{rows.length}</span> deleted
+              <span className="font-medium text-ink">{rows.length}</span> cancelled
               {rows.length === 1 ? " ticket" : " tickets"}
             </p>
           )}
@@ -209,7 +209,7 @@ export default function DeletedTicketsPage() {
             {error}
           </div>
         ) : rows && rows.length === 0 ? (
-          <p className="mt-10 text-center text-[14px] text-ink-muted">No deleted tickets match.</p>
+          <p className="mt-10 text-center text-[14px] text-ink-muted">No cancelled tickets match.</p>
         ) : (
           <div className="mt-6 overflow-x-auto rounded-xl2 border border-line">
             <table className="w-full min-w-[960px] border-collapse text-[13px]">
@@ -217,9 +217,9 @@ export default function DeletedTicketsPage() {
                 <tr className="border-b border-line bg-surface-raised text-left text-[11.5px] uppercase tracking-wide text-ink-subtle">
                   <th className="px-3 py-2.5 font-medium">Reference</th>
                   <th className="px-3 py-2.5 font-medium">Business</th>
-                  <th className="px-3 py-2.5 font-medium">Status when deleted</th>
-                  <th className="px-3 py-2.5 font-medium">Deleted by</th>
-                  <th className="px-3 py-2.5 font-medium">Deleted at (IST)</th>
+                  <th className="px-3 py-2.5 font-medium">Status when cancelled</th>
+                  <th className="px-3 py-2.5 font-medium">Cancelled by</th>
+                  <th className="px-3 py-2.5 font-medium">Cancelled at (IST)</th>
                   <th className="px-3 py-2.5 font-medium">Reason</th>
                   {isSuper && <th className="px-3 py-2.5 font-medium" />}
                 </tr>
@@ -337,8 +337,8 @@ function RestoreDialog({
         </div>
         <div className="px-6 py-5">
           <p className="text-[13.5px] leading-relaxed text-ink-muted">
-            The ticket goes back into every list in the status it had when it was deleted.
-            The delete and this restore both stay in its history.
+            The ticket goes back into every list in the status it had when it was cancelled.
+            The cancellation and this restore both stay in its history.
           </p>
           <label htmlFor="restore-note" className="mt-4 block text-[12.5px] font-medium text-ink">
             Note <span className="text-ink-subtle">(optional)</span>
@@ -349,7 +349,7 @@ function RestoreDialog({
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             maxLength={500}
-            placeholder="e.g. Deleted by mistake"
+            placeholder="e.g. Cancelled by mistake"
             className="mt-1 w-full rounded-xl2 border border-line bg-white px-3.5 py-2.5 text-[14px] text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10"
           />
           {error && <p className="mt-3 text-[13px] text-red-600">{error}</p>}
