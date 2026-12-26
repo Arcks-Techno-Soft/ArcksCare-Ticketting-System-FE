@@ -86,7 +86,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
   { label: "Reports", href: "/admin/reports", icon: FileBarChart, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"], matchPrefix: "/admin/reports" },
   // Longer prefix than Dashboard's "/admin/tickets", so it wins on this page.
-  { label: "Deleted Tickets", href: "/admin/tickets/deleted", icon: Trash2, roles: ["SUPER_ADMIN", "ADMIN"], matchPrefix: "/admin/tickets/deleted" },
+  { label: "Cancelled Tickets", href: "/admin/tickets/deleted", icon: Trash2, roles: ["SUPER_ADMIN", "ADMIN"], matchPrefix: "/admin/tickets/deleted" },
   { label: "Settings", href: "/admin/settings", icon: Settings, roles: ["SUPER_ADMIN", "ADMIN"], matchPrefix: "/admin/settings" },
 ];
 

@@ -1473,7 +1473,7 @@ export default function TicketDetailPage() {
                 <p className="mt-2 text-[11.5px] text-ink-subtle">
                   Closing reviews what&apos;s pending first.
                   {canDelete
-                    ? " Deleting needs a reason and hides the ticket everywhere; a Super Admin can restore it from Deleted Tickets."
+                    ? " Deleting needs a reason and hides the ticket everywhere; a Super Admin can restore it from Cancelled Tickets."
                     : ""}
                 </p>
               </div>
