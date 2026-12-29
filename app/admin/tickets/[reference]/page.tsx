@@ -903,6 +903,29 @@ export default function TicketDetailPage() {
     }
   };
 
+  const handleConfirmSignoff = async () => {
+    if (!confirm("Confirm the work is complete? This generates the service document and closes the ticket.")) return;
+    setActionError(null);
+    setActing("confirm-signoff");
+    try {
+      const res = await authFetch(
+        `${API_BASE_URL}/api/v1/admin/tickets/${reference}/confirm-signoff`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const txt = await res.text();
+        let msg = `${res.status}`;
+        try { msg = JSON.parse(txt).detail ?? msg; } catch { msg = txt.slice(0, 200); }
+        throw new Error(msg);
+      }
+      await fetchAll();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Failed to confirm sign-off");
+    } finally {
+      setActing(null);
+    }
+  };
+
   const handleGenerateFieldLink = async () => {
     setActionError(null);
     setActing("field-link");
@@ -1310,6 +1333,7 @@ export default function TicketDetailPage() {
               serviceFeeInr={charges?.service_fee_inr ?? 0}
               serviceFeeMinInr={charges?.service_fee_min_inr ?? 0}
               onCustomerSign={handleCustomerSign}
+              onConfirmSignoff={handleConfirmSignoff}
               onGenerateFieldLink={handleGenerateFieldLink}
               onDownloadPdf={handleDownloadPdf}
               onRegenPdf={handleRegenPdf}
@@ -2202,6 +2226,7 @@ function ActionPanel(props: {
   serviceFeeInr: number;
   serviceFeeMinInr: number;
   onCustomerSign: (blob: Blob, signerName: string, photo: File | null) => Promise<void> | void;
+  onConfirmSignoff: () => void | Promise<void>;
   onGenerateFieldLink: () => void | Promise<void>;
   onDownloadPdf: () => void | Promise<void>;
   onRegenPdf: () => void | Promise<void>;
@@ -2218,7 +2243,7 @@ function ActionPanel(props: {
     onHoldRequest, onResumeRequest,
     onAcknowledge, onAssign, onSelfAssign, onWarranty, onCheckWarranty, checkingWarranty, onServiceType, onThirdPartyInfo, onSeverity,
     onAccept, onStartWork, onDecline, onRollback, onResolve, serviceFeeInr, serviceFeeMinInr,
-    onCustomerSign,
+    onCustomerSign, onConfirmSignoff,
     onGenerateFieldLink, onDownloadPdf, onRegenPdf,
     defaultPaymentAmount, onCollectPayment, onVerifyPayment,
   } = props;
@@ -2314,6 +2339,12 @@ function ActionPanel(props: {
   // (Third-party tickets skip the customer signature entirely.)
   const canCaptureCustomer =
     !isThirdParty && isMyTicket && ticket.status === "RESOLVED" && !customerSigned && !fieldMode;
+  // On a third-party ticket the assignee confirms sign-off instead, once the
+  // device name and issue info are saved (the backend checks the same).
+  const canConfirmSignoff =
+    isThirdParty && isMyTicket && ticket.status === "RESOLVED" && !!ticket.resolution && !signoffConfirmed;
+  const thirdPartyDetailsSaved =
+    !!ticket.third_party_device_name?.trim() && !!ticket.third_party_issue_info?.trim();
   // Generate the remote sub-engineer signing link — only once a sub-engineer
   // is on the ticket and signing hasn't started on-site. Not for third-party
   // (that flow collects a customer signature, which third-party doesn't use).
@@ -2736,7 +2767,7 @@ function ActionPanel(props: {
                 {isRemote
                   ? "Remote support — this resolves and closes the ticket immediately. No signatures or PDF."
                   : isThirdParty
-                  ? "After resolving, add your engineer signature to close the ticket. No customer signature is needed."
+                  ? "After resolving, confirm sign-off to close the ticket. No signature is needed."
                   : "After resolving, capture the customer + engineer signatures to close the ticket."}
               </p>
             </div>
@@ -2747,9 +2778,16 @@ function ActionPanel(props: {
       {/* ------------------- signing status -------------------- */}
       {ticket.status === "RESOLVED" && ticket.resolution && (
         <div className="border-t border-line pt-5">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">Signatures</p>
+          <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">Sign-off</p>
           <div className="mt-2 space-y-1.5 text-[13px]">
-            {!isThirdParty && (
+            {isThirdParty ? (
+              <div className="flex items-center gap-2">
+                <span className={`h-1.5 w-1.5 rounded-full ${signoffConfirmed ? "bg-emerald-500" : "bg-amber-500"}`} />
+                <span className="text-ink">
+                  {signoffConfirmed ? "Sign-off confirmed" : "Sign-off not confirmed yet"}
+                </span>
+              </div>
+            ) : (
               <div className="flex items-center gap-2">
                 <span className={`h-1.5 w-1.5 rounded-full ${customerSigned ? "bg-emerald-500" : "bg-amber-500"}`} />
                 <span className="text-ink">
@@ -2785,6 +2823,11 @@ function ActionPanel(props: {
           {!isThirdParty && !fieldMode && !customerSigned && !canCaptureCustomer && (
             <p className="mt-3 text-[12px] text-ink-subtle">
               The assigned engineer captures the customer&apos;s signature on-site.
+            </p>
+          )}
+          {isThirdParty && !signoffConfirmed && !isMyTicket && (
+            <p className="mt-3 text-[12px] text-ink-subtle">
+              The assigned engineer confirms sign-off.
             </p>
           )}
         </div>
@@ -2985,6 +3028,31 @@ function ActionPanel(props: {
         />
       )}
 
+      {/* ------------------- third-party: confirm sign-off -------------------- */}
+      {canConfirmSignoff && (
+        <div className="border-t border-line pt-5">
+          <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
+            Confirm sign-off
+          </p>
+          <p className="mt-1 text-[12.5px] text-ink-muted">
+            {thirdPartyDetailsSaved
+              ? "Generates the service document and closes the ticket. No signature is needed."
+              : "Enter the third-party device name and issue info below and save them first."}
+          </p>
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            disabled={!thirdPartyDetailsSaved}
+            loading={acting === "confirm-signoff"}
+            onClick={onConfirmSignoff}
+            className="mt-3 w-full"
+          >
+            Confirm sign-off
+          </Button>
+        </div>
+      )}
+
       {canDownloadPdf && (
         <div className="border-t border-line pt-5">
           <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
@@ -3117,7 +3185,7 @@ function ActionPanel(props: {
           <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">Service type</p>
           <p className="mt-1 text-[12.5px] text-ink-muted">
             Remote support skips signatures, PDF and spare parts, and closes in one step.
-            Third-party support closes on your signature alone (no customer signature).
+            Third-party support closes when you confirm sign-off, with no signature.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {SERVICE_TYPE_OPTIONS.map((opt) => {
