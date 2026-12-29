@@ -38,11 +38,6 @@ export function CustomerSignatureStep({
     setSignature((await padRef.current?.getBlob()) ?? null);
   };
 
-  const signAgain = () => {
-    setSignature(null);
-    setEmpty(true); // the pad comes back blank
-  };
-
   return (
     <div className="border-t border-line pt-5">
       <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
@@ -119,14 +114,6 @@ export function CustomerSignatureStep({
               Skip
             </Button>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={signAgain}
-            className="mt-3 text-[12.5px] text-ink-muted transition-colors hover:text-ink disabled:opacity-40"
-          >
-            Sign again
-          </button>
         </div>
       )}
     </div>
