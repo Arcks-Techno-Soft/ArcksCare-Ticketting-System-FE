@@ -1665,9 +1665,15 @@ function labelForEvent(e: InstallEvent): string {
     case "REASSIGNED":
       return `Reassigned to ${(e.payload as { engineer_name?: string } | null)?.engineer_name ?? "engineer"}`;
     case "NOTE_ADDED": return "Note added";
-    case "COMPLETED": return "Marked complete — awaiting signatures";
+    case "COMPLETED": return "Marked complete — awaiting customer signature";
     case "CUSTOMER_SIGNED": return "Customer signed";
+    case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
+    // Only on records signed before CR-001.
     case "ENGINEER_SIGNED": return "Engineer signed";
+    case "SUB_ENGINEER_SIGNED": {
+      const p = (e.payload as { signer_name?: string } | null) ?? {};
+      return p.signer_name ? `Sub-engineer signed (${p.signer_name})` : "Sub-engineer signed";
+    }
     case "CLOSED": return "Closed";
     case "DECLINED": {
       const p = (e.payload as { reason?: string } | null) ?? {};

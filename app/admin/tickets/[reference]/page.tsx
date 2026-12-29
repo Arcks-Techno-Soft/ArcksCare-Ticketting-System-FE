@@ -2768,7 +2768,7 @@ function ActionPanel(props: {
                   ? "Remote support — this resolves and closes the ticket immediately. No signatures or PDF."
                   : isThirdParty
                   ? "After resolving, confirm sign-off to close the ticket. No signature is needed."
-                  : "After resolving, capture the customer + engineer signatures to close the ticket."}
+                  : "After resolving, capture the customer's signature to close the ticket."}
               </p>
             </div>
           )}
@@ -2817,7 +2817,8 @@ function ActionPanel(props: {
           </div>
           {fieldMode && !customerSigned && (
             <p className="mt-3 text-[12px] text-ink-subtle">
-              Waiting for the sub-engineer to submit both signatures via the shared link.
+              Waiting for the sub-engineer to submit the customer&apos;s signature and
+              their own via the shared link.
             </p>
           )}
           {!isThirdParty && !fieldMode && !customerSigned && !canCaptureCustomer && (
@@ -3499,6 +3500,9 @@ function labelForEvent(e: TicketEvent): string {
       const p = (e.payload as { signer_name?: string } | null) ?? {};
       return p.signer_name ? `Customer signed (${p.signer_name})` : "Customer signed";
     }
+    case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
+    case "SIGNOFF_CONFIRMED": return "Sign-off confirmed";
+    // Only on records signed before CR-001.
     case "ENGINEER_SIGNED": return "Engineer signed";
     case "SUB_ENGINEER_SIGNED": {
       const p = (e.payload as { signer_name?: string } | null) ?? {};
