@@ -39,8 +39,7 @@ import {
   type ChargesSummary,
   type SpareCatalogItem,
 } from "@/components/admin/spares";
-import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
-import { useRef } from "react";
+import { CustomerSignatureStep } from "@/components/admin/customer-signature-step";
 import { Input, Label, Select } from "@/components/ui/Field";
 import { ShipPartsDialog } from "@/components/admin/ship-parts-dialog";
 import { CloseTicketDialog } from "@/components/admin/close-ticket-dialog";
@@ -878,13 +877,14 @@ export default function TicketDetailPage() {
     }
   };
 
-  const handleCustomerSign = async (signature: Blob, signerName: string) => {
+  const handleCustomerSign = async (signature: Blob, signerName: string, photo: File | null) => {
     setActionError(null);
     setActing("customer-sign");
     try {
       const fd = new FormData();
       fd.append("signer_name", signerName.trim());
       fd.append("signature", signature, "customer-signature.png");
+      if (photo) fd.append("photo", photo);
       const res = await authFetch(
         `${API_BASE_URL}/api/v1/admin/tickets/${reference}/sign-customer`,
         { method: "POST", body: fd }
@@ -898,30 +898,6 @@ export default function TicketDetailPage() {
       await fetchAll();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Customer signature failed");
-    } finally {
-      setActing(null);
-    }
-  };
-
-  const handleEngineerSign = async (signature: Blob) => {
-    setActionError(null);
-    setActing("sign");
-    try {
-      const fd = new FormData();
-      fd.append("signature", signature, "engineer-signature.png");
-      const res = await authFetch(
-        `${API_BASE_URL}/api/v1/admin/tickets/${reference}/sign-engineer`,
-        { method: "POST", body: fd }
-      );
-      if (!res.ok) {
-        const txt = await res.text();
-        let msg = `${res.status}`;
-        try { msg = JSON.parse(txt).detail ?? msg; } catch { msg = txt.slice(0, 200); }
-        throw new Error(msg);
-      }
-      await fetchAll();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Signing failed");
     } finally {
       setActing(null);
     }
@@ -1333,7 +1309,6 @@ export default function TicketDetailPage() {
               onResolve={handleResolve}
               serviceFeeInr={charges?.service_fee_inr ?? 0}
               serviceFeeMinInr={charges?.service_fee_min_inr ?? 0}
-              onEngineerSign={handleEngineerSign}
               onCustomerSign={handleCustomerSign}
               onGenerateFieldLink={handleGenerateFieldLink}
               onDownloadPdf={handleDownloadPdf}
@@ -2226,8 +2201,7 @@ function ActionPanel(props: {
   onResolve: (serviceFeeInr: number) => void;
   serviceFeeInr: number;
   serviceFeeMinInr: number;
-  onEngineerSign: (blob: Blob) => Promise<void> | void;
-  onCustomerSign: (blob: Blob, signerName: string) => Promise<void> | void;
+  onCustomerSign: (blob: Blob, signerName: string, photo: File | null) => Promise<void> | void;
   onGenerateFieldLink: () => void | Promise<void>;
   onDownloadPdf: () => void | Promise<void>;
   onRegenPdf: () => void | Promise<void>;
@@ -2244,21 +2218,17 @@ function ActionPanel(props: {
     onHoldRequest, onResumeRequest,
     onAcknowledge, onAssign, onSelfAssign, onWarranty, onCheckWarranty, checkingWarranty, onServiceType, onThirdPartyInfo, onSeverity,
     onAccept, onStartWork, onDecline, onRollback, onResolve, serviceFeeInr, serviceFeeMinInr,
-    onEngineerSign, onCustomerSign,
+    onCustomerSign,
     onGenerateFieldLink, onDownloadPdf, onRegenPdf,
     defaultPaymentAmount, onCollectPayment, onVerifyPayment,
   } = props;
   const [resolveFeeDraft, setResolveFeeDraft] = useState("");
-  const signPadRef = useRef<SignaturePadHandle>(null);
-  const [signEmpty, setSignEmpty] = useState(true);
   // null = show defaultPaymentAmount (the billable total) until the user edits.
   const [paymentDraft, setPaymentDraft] = useState<string | null>(null);
   // Optional payment reference an Admin records when verifying receipt.
   const [verifyNote, setVerifyNote] = useState("");
 
   // Customer signature capture (on engineer's device)
-  const custPadRef = useRef<SignaturePadHandle>(null);
-  const [custEmpty, setCustEmpty] = useState(true);
   const [custName, setCustName] = useState("");
 
   // Pre-fill the customer name field once the ticket loads
@@ -2276,20 +2246,6 @@ function ActionPanel(props: {
     setTpIssue(ticket.third_party_issue_info ?? "");
     setTpRef(ticket.third_party_ticket_ref ?? "");
   }, [ticket.third_party_device_name, ticket.third_party_issue_info, ticket.third_party_ticket_ref]);
-
-  const submitCustomerSig = async () => {
-    const blob = await custPadRef.current?.getBlob();
-    if (!blob) return;
-    await onCustomerSign(blob, custName.trim());
-    custPadRef.current?.clear();
-  };
-
-  const submitEngineerSig = async () => {
-    const blob = await signPadRef.current?.getBlob();
-    if (!blob) return;
-    await onEngineerSign(blob);
-    signPadRef.current?.clear();
-  };
 
   // Parked by a Manager/Admin. `status` is untouched, so every workflow action
   // has to check this separately — the backend 409s on all of them.
@@ -2339,10 +2295,10 @@ function ActionPanel(props: {
     !onHold &&
     ticket.status !== "OPEN";
 
-  // Signing state — both signatures collected in-app, or remotely via a
-  // sub-engineer link for tickets resolved away from base.
+  // Signing state — the customer signs in-app, or remotely via a sub-engineer
+  // link for tickets resolved away from base. The sub-engineer signs there too.
   const customerSigned = !!ticket.resolution?.customer_signed_at;
-  const engineerSigned = !!ticket.resolution?.engineer_signed_at;
+  const subEngineerSigned = !!ticket.resolution?.engineer_signed_at;
   // A third-party ticket has no signature: its PDF is only made when the
   // assignee confirms sign-off, so the PDF date marks it as confirmed.
   const signoffConfirmed = isThirdParty && !!ticket.resolution?.pdf_generated_at;
@@ -2354,18 +2310,10 @@ function ActionPanel(props: {
     fieldSignToken && typeof window !== "undefined"
       ? `${window.location.origin}/field-sign/${fieldSignToken}`
       : "";
-  // Engineer captures customer's signature on their device first…
+  // The assignee captures the customer's signature, which completes sign-off.
   // (Third-party tickets skip the customer signature entirely.)
   const canCaptureCustomer =
     !isThirdParty && isMyTicket && ticket.status === "RESOLVED" && !customerSigned && !fieldMode;
-  // …then signs themselves to close the ticket. On third-party tickets the
-  // engineer signs directly, with no customer signature required first.
-  const canEngineerSign =
-    isMyTicket &&
-    ticket.status === "RESOLVED" &&
-    (isThirdParty || customerSigned) &&
-    !engineerSigned &&
-    !fieldMode;
   // Generate the remote sub-engineer signing link — only once a sub-engineer
   // is on the ticket and signing hasn't started on-site. Not for third-party
   // (that flow collects a customer signature, which third-party doesn't use).
@@ -2375,8 +2323,7 @@ function ActionPanel(props: {
     ticket.status === "RESOLVED" &&
     hasSubEngineer &&
     !fieldMode &&
-    !customerSigned &&
-    !engineerSigned;
+    !customerSigned;
   const canDownloadPdf =
     (isAdmin || currentUserRole === "MANAGER" || isMyTicket) &&
     ticket.status === "CLOSED" &&
@@ -2420,7 +2367,7 @@ function ActionPanel(props: {
   const canCreditSalesRep = canModerate && ticket.status !== "CLOSED";
   const hasAnyAction =
     canAcknowledge || canAssign || isAdmin || canAccept || canStart || canResolve ||
-    canCaptureCustomer || canEngineerSign || canGenerateFieldLink || canDownloadPdf ||
+    canCaptureCustomer || canGenerateFieldLink || canDownloadPdf ||
     paymentPending || paymentAwaitingVerification ||
     canCreditSalesRep || canHold || canResume ||
     (ticket.status === "RESOLVED" && !!ticket.resolution);
@@ -2812,23 +2759,25 @@ function ActionPanel(props: {
                 </span>
               </div>
             )}
-            <div className="flex items-center gap-2">
-              <span className={`h-1.5 w-1.5 rounded-full ${engineerSigned ? "bg-emerald-500" : "bg-neutral-300"}`} />
-              <span className="text-ink">
-                {fieldMode ? "Sub-engineer" : "Engineer"}:{" "}
-                {engineerSigned ? (
-                  ticket.resolution.engineer_signer_name ? (
-                    <>signed by <strong>{ticket.resolution.engineer_signer_name}</strong></>
+            {fieldMode && (
+              <div className="flex items-center gap-2">
+                <span className={`h-1.5 w-1.5 rounded-full ${subEngineerSigned ? "bg-emerald-500" : "bg-neutral-300"}`} />
+                <span className="text-ink">
+                  Sub-engineer:{" "}
+                  {subEngineerSigned ? (
+                    ticket.resolution.engineer_signer_name ? (
+                      <>signed by <strong>{ticket.resolution.engineer_signer_name}</strong></>
+                    ) : (
+                      "signed"
+                    )
                   ) : (
-                    "signed"
-                  )
-                ) : (
-                  "pending"
-                )}
-              </span>
-            </div>
+                    "pending"
+                  )}
+                </span>
+              </div>
+            )}
           </div>
-          {fieldMode && !engineerSigned && (
+          {fieldMode && !customerSigned && (
             <p className="mt-3 text-[12px] text-ink-subtle">
               Waiting for the sub-engineer to submit both signatures via the shared link.
             </p>
@@ -3006,7 +2955,7 @@ function ActionPanel(props: {
         </div>
       )}
 
-      {fieldMode && !engineerSigned && (
+      {fieldMode && !customerSigned && (
         <div className="border-t border-line pt-5">
           <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
             Sub-engineer signing link
@@ -3025,74 +2974,15 @@ function ActionPanel(props: {
         </div>
       )}
 
-      {/* ------------------- step 1: customer signature -------------------- */}
+      {/* ------------------- customer signature -------------------- */}
       {canCaptureCustomer && (
-        <div className="border-t border-line pt-5">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-            Step 1 · Customer signature
-          </p>
-          <p className="mt-1 text-[12.5px] text-ink-muted">
-            Pass the device to the customer to capture their signature.
-          </p>
-          <div className="mt-3">
-            <Label htmlFor="cust_name" required>Customer name</Label>
-            <input
-              id="cust_name"
-              value={custName}
-              onChange={(e) => setCustName(e.target.value)}
-              className="w-full rounded-xl2 border border-line bg-white px-3 py-2.5 text-[14px] text-ink
-                         transition-all hover:border-line-strong focus:border-ink focus:outline-none
-                         focus:ring-2 focus:ring-ink/10"
-              placeholder="Full name"
-            />
-          </div>
-          <div className="mt-3">
-            <SignaturePad ref={custPadRef} onChangeIsEmpty={setCustEmpty} height={160} />
-          </div>
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            disabled={custEmpty || custName.trim().length < 2}
-            loading={acting === "customer-sign"}
-            onClick={submitCustomerSig}
-            className="mt-3 w-full"
-          >
-            Submit customer signature
-          </Button>
-        </div>
-      )}
-
-      {/* ------------------- step 2: engineer signature -------------------- */}
-      {canEngineerSign && (
-        <div className="border-t border-line pt-5">
-          <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-            {isThirdParty ? "Engineer signature" : "Step 2 · Your countersignature"}
-          </p>
-          <p className="mt-1 text-[12.5px] text-ink-muted">
-            Signing will close the ticket and generate the resolution PDF.
-          </p>
-          <div className="mt-3">
-            <SignaturePad ref={signPadRef} onChangeIsEmpty={setSignEmpty} height={160} />
-          </div>
-          {hasUndeliveredShipments && (
-            <p className="mt-3 rounded-xl2 border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-800">
-              Spare parts are still in transit. Mark every shipment delivered
-              before closing the ticket.
-            </p>
-          )}
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            disabled={signEmpty || hasUndeliveredShipments}
-            loading={acting === "sign"}
-            onClick={submitEngineerSig}
-            className="mt-3 w-full"
-          >
-            Sign &amp; close ticket
-          </Button>
-        </div>
+        <CustomerSignatureStep
+          kind="ticket"
+          name={custName}
+          onNameChange={setCustName}
+          busy={acting === "customer-sign"}
+          onSubmit={onCustomerSign}
+        />
       )}
 
       {canDownloadPdf && (
@@ -3130,7 +3020,7 @@ function ActionPanel(props: {
       )}
 
       {!canAcknowledge && !canAssign && !canAccept && !canStart && !canResolve &&
-       !canCaptureCustomer && !canEngineerSign && !canDownloadPdf && ticket.status !== "RESOLVED" && (
+       !canCaptureCustomer && !canDownloadPdf && ticket.status !== "RESOLVED" && (
         <p className="text-[13px] text-ink-muted">
           No actions available at status <strong>{ticket.status}</strong>.
         </p>
