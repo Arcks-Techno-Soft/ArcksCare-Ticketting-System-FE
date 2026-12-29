@@ -2343,6 +2343,9 @@ function ActionPanel(props: {
   // sub-engineer link for tickets resolved away from base.
   const customerSigned = !!ticket.resolution?.customer_signed_at;
   const engineerSigned = !!ticket.resolution?.engineer_signed_at;
+  // A third-party ticket has no signature: its PDF is only made when the
+  // assignee confirms sign-off, so the PDF date marks it as confirmed.
+  const signoffConfirmed = isThirdParty && !!ticket.resolution?.pdf_generated_at;
   // Remote field-signing: once the link is generated, on-site signing locks.
   const fieldMode = !!ticket.resolution?.field_sign_link_generated_at;
   const hasSubEngineer = (ticket.sub_engineers?.length ?? 0) > 0;
@@ -2405,7 +2408,7 @@ function ActionPanel(props: {
   const canVerifyPayment = isAdmin && paymentAwaitingVerification;
   // Remote-support tickets have no signatures, so payment can be collected as
   // soon as they're RESOLVED (isRemote is declared above). Site visits collect
-  // after both signatures.
+  // after the customer signs.
   // Money breakdown for partial payments. Falls back to the charges total when
   // the backend hasn't sent the new fields yet (pre-deploy).
   const amountDue = ticket.amount_due_inr ?? defaultPaymentAmount;
@@ -2840,11 +2843,12 @@ function ActionPanel(props: {
 
       {/* ------------------- payment (partial-aware) -------------------- */}
       {paymentPending && (() => {
-        // Collect is available for remote tickets once RESOLVED, and for site
-        // visits once both signatures are in. The amount entered must be
-        // 1..pending; the ticket closes only when the balance reaches ₹0.
+        // Collect is available for remote tickets once RESOLVED, for site visits
+        // once the customer has signed, and for third-party tickets once sign-off
+        // is confirmed. The amount entered must be 1..pending; the ticket closes
+        // only when the balance reaches ₹0.
         const canCollectNow =
-          isRemote || (isThirdParty ? engineerSigned : customerSigned && engineerSigned);
+          isRemote || (isThirdParty ? signoffConfirmed : customerSigned);
         const draftNum = parseInt((paymentDraft ?? String(amountPending)) || "0", 10);
         const validDraft = draftNum > 0 && draftNum <= amountPending;
         const clearsBalance = draftNum === amountPending;
