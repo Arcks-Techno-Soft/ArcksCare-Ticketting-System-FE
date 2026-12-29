@@ -2797,7 +2797,8 @@ function ActionPanel(props: {
                 </span>
               </div>
             )}
-            {fieldMode && (
+            {/* Hidden if the customer signed on the normal link instead. */}
+            {fieldMode && (subEngineerSigned || !customerSigned) && (
               <div className="flex items-center gap-2">
                 <span className={`h-1.5 w-1.5 rounded-full ${subEngineerSigned ? "bg-emerald-500" : "bg-neutral-300"}`} />
                 <span className="text-ink">
@@ -2983,7 +2984,7 @@ function ActionPanel(props: {
           </p>
           <p className="mt-1 text-[12.5px] text-ink-muted">
             Generate a no-login link and send it to the sub-engineer. They collect
-            the customer&apos;s signature and their own to close the ticket.
+            the customer&apos;s signature and their own to complete sign-off.
             Generating the link disables on-site signing here.
           </p>
           <Button
@@ -3011,8 +3012,8 @@ function ActionPanel(props: {
           <CopyableLink url={fieldSignUrl} />
           {hasUndeliveredShipments && (
             <p className="mt-3 rounded-xl2 border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-800">
-              Spare parts are still in transit — the sub-engineer can&apos;t
-              submit until every shipment is marked delivered.
+              Spare parts are still in transit. The sub-engineer can submit now,
+              but the ticket stays Resolved until every shipment is marked delivered.
             </p>
           )}
         </div>
@@ -3502,6 +3503,8 @@ function labelForEvent(e: TicketEvent): string {
     }
     case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
     case "SIGNOFF_CONFIRMED": return "Sign-off confirmed";
+    // From the CR-001 changeover script, on tickets still waiting for parts.
+    case "PDF_GENERATED": return "Resolution PDF generated";
     // Only on records signed before CR-001.
     case "ENGINEER_SIGNED": return "Engineer signed";
     case "SUB_ENGINEER_SIGNED": {

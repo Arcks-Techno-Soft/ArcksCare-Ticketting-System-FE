@@ -50,6 +50,8 @@ export default function InstallationFieldSignPage() {
   const [customerName, setCustomerName] = useState("");
   const [custEmpty, setCustEmpty] = useState(true);
   const [engEmpty, setEngEmpty] = useState(true);
+  // Named on the success screen; the API doesn't return the collector.
+  const [collectedBy, setCollectedBy] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [media, setMedia] = useState<SelectedFile[]>([]);
@@ -124,6 +126,7 @@ export default function InstallationFieldSignPage() {
         throw new Error(msg);
       }
       const updated = (await res.json()) as InstallationFieldDoc;
+      setCollectedBy(doc?.sub_engineers.find((s) => s.id === subId)?.name ?? null);
       setDoc(updated);
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Submission failed");
@@ -155,8 +158,9 @@ export default function InstallationFieldSignPage() {
     );
   }
 
-  // Already submitted — link is now spent.
+  // Already submitted, or the customer signed another way — link is now spent.
   if (doc.completed) {
+    const bothSigned = !!doc.engineer_signed_at;
     return (
       <Layout>
         <div className="mx-auto max-w-md py-24 text-center animate-rise-in">
@@ -167,13 +171,14 @@ export default function InstallationFieldSignPage() {
           </div>
           <p className="text-[12px] uppercase tracking-[0.18em] text-ink-subtle">Installation submitted</p>
           <h1 className="mt-3 font-display text-4xl font-medium tracking-tightest text-ink">
-            Signatures recorded.
+            {bothSigned ? "Signatures recorded." : "Customer already signed."}
           </h1>
           <p className="mt-4 text-[14.5px] leading-relaxed text-ink-muted">
-            Both signatures for <strong>{doc.reference}</strong> were submitted on{" "}
-            <strong>{fmtIst(doc.engineer_signed_at)}</strong>. The installation is now
-            closed and the completion document is available to the SK-POS Care team.
-            This link is no longer active.
+            {bothSigned ? "Both signatures" : "The customer's signature"} for{" "}
+            <strong>{doc.reference}</strong> {bothSigned ? "were" : "was"} submitted on{" "}
+            <strong>{fmtIst(doc.customer_signed_at)}</strong>.
+            {collectedBy && <> Collected by <strong>{collectedBy}</strong>.</>}{" "}
+            Nothing more is needed here, and this link is no longer active.
           </p>
         </div>
       </Layout>
