@@ -11,6 +11,7 @@ import { DashboardViewTabs } from "@/components/admin/dashboard-tabs";
 import { Input } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
 import { LatestNotePopover } from "@/components/admin/latest-note-popover";
+import { ReportDownload } from "@/components/admin/report-download";
 import { HoldBadge } from "@/components/admin/status-badge";
 import { fmtIst, fmtIstDate } from "@/lib/format-date";
 
@@ -199,13 +200,16 @@ export default function InstallationsListPage() {
             </p>
           </div>
 
-          {canCreate && (
-            <Link href="/admin/installations/new">
-              <Button type="button" variant="primary" size="md">
-                + Start new installation
-              </Button>
-            </Link>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ReportDownload kind="installation" />
+            {canCreate && (
+              <Link href="/admin/installations/new">
+                <Button type="button" variant="primary" size="md">
+                  + Start new installation
+                </Button>
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Filters */}
