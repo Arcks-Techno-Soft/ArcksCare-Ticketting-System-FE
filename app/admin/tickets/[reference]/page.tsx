@@ -1097,7 +1097,7 @@ export default function TicketDetailPage() {
   // Remote-support tickets need no signatures, PDF, spare parts or shipments.
   const isRemote = ticket.service_type === "REMOTE_SUPPORT";
   // Third-party tickets: no spare parts or shipments (service charge only), and
-  // only the engineer signs. Charges/shipments UI is treated like remote.
+  // nobody signs. Charges/shipments UI is treated like remote.
   const isThirdParty = ticket.service_type === "THIRD_PARTY_SUPPORT";
 
   return (
@@ -2291,8 +2291,8 @@ function ActionPanel(props: {
   // user sees why assigning is blocked instead of hitting a 400.
   const warrantyUnknown = ticket.warranty_status === "UNKNOWN";
   const isRemote = ticket.service_type === "REMOTE_SUPPORT";
-  // Third-party support: engineer signature only (no customer signature), and
-  // no spares (service charge only). Charges UI is treated like remote.
+  // Third-party support: no signature (the assignee confirms sign-off), and no
+  // spares (service charge only). Charges UI is treated like remote.
   const isThirdParty = ticket.service_type === "THIRD_PARTY_SUPPORT";
 
   // Engineer-style actions (accept / start / resolve / sign) are available to
