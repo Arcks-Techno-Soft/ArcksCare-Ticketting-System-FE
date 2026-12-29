@@ -920,7 +920,7 @@ export default function TicketDetailPage() {
       }
       await fetchAll();
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Failed to confirm sign-off");
+      setActionError(e instanceof Error ? e.message : "Sign-off was not confirmed. Please try again.");
     } finally {
       setActing(null);
     }
