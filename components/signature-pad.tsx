@@ -6,7 +6,8 @@
  *  - Mouse + touch (works on phones/tablets)
  *  - "Clear" button to redo
  *  - Reports whether the user has drawn anything (so the parent can disable Submit)
- *  - Returns a PNG Blob via `getBlob()`
+ *  - Keeps the signature when the pad changes size (phone turned, keyboard opened)
+ *  - Returns a PNG Blob via `getBlob()`, or null when nothing is drawn
  *
  * Usage:
  *   const ref = useRef<SignaturePadHandle>(null);
@@ -33,37 +34,61 @@ type Props = {
   onChangeIsEmpty?: (empty: boolean) => void;
 };
 
+type Point = { x: number; y: number };
+
 export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function SignaturePad(
   { height = 200, onChangeIsEmpty },
   externalRef
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
-  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const strokeStartedRef = useRef(false);
+  const lastPointRef = useRef<Point | null>(null);
+  // Changing a canvas's size erases it, so the lines are kept here and drawn
+  // again. Points are in full-size pixels; `scaleRef` is below 1 only while the
+  // pad is too small for the signature.
+  const strokesRef = useRef<Point[][]>([]);
+  const extentRef = useRef<Point>({ x: 0, y: 0 });
+  const scaleRef = useRef(1);
   const [empty, setEmpty] = useState(true);
 
-  // Resize canvas to match its container, accounting for device pixel ratio
-  // so strokes stay crisp on retina screens.
+  // Match the canvas to its container, accounting for device pixel ratio so
+  // strokes stay crisp on retina screens, and redraw the signature.
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
       const rect = c.getBoundingClientRect();
-      c.width = Math.floor(rect.width * dpr);
-      c.height = Math.floor(rect.height * dpr);
+      const width = Math.floor(rect.width * dpr);
+      const height = Math.floor(rect.height * dpr);
+      if (!width || !height || (c.width === width && c.height === height)) return;
+      c.width = width;
+      c.height = height;
       const ctx = c.getContext("2d");
-      if (ctx) {
-        ctx.scale(dpr, dpr);
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#0A0A0A";
+      if (!ctx) return;
+      const extent = extentRef.current;
+      const scale = Math.min(1, rect.width / (extent.x + 2), rect.height / (extent.y + 2));
+      scaleRef.current = scale;
+      ctx.scale(dpr * scale, dpr * scale);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#0A0A0A";
+      for (const stroke of strokesRef.current) {
+        ctx.beginPath();
+        stroke.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.stroke();
       }
     };
     resize();
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    const observer = new ResizeObserver(resize);
+    observer.observe(c);
+    window.addEventListener("resize", resize); // also covers a new pixel ratio
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+    };
   }, []);
 
   const updateEmpty = useCallback(
@@ -77,7 +102,8 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
   const pointFrom = (e: PointerEvent | React.PointerEvent) => {
     const c = canvasRef.current!;
     const r = c.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    const scale = scaleRef.current;
+    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
   };
 
   const handlePointerDown: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
@@ -85,8 +111,8 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
     const c = canvasRef.current!;
     c.setPointerCapture(e.pointerId);
     drawingRef.current = true;
+    strokeStartedRef.current = false;
     lastPointRef.current = pointFrom(e);
-    updateEmpty(false);
   };
 
   const handlePointerMove: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
@@ -95,6 +121,21 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
     const ctx = c.getContext("2d");
     if (!ctx || !lastPointRef.current) return;
     const p = pointFrom(e);
+    // A stroke counts from its first line, so a tap alone is not a signature.
+    if (!strokeStartedRef.current) {
+      strokeStartedRef.current = true;
+      strokesRef.current.push([lastPointRef.current]);
+      updateEmpty(false);
+    }
+    strokesRef.current[strokesRef.current.length - 1].push(p);
+    // Ink outside the pad was never visible, so it needs no room.
+    const scale = scaleRef.current;
+    for (const { x, y } of [lastPointRef.current, p]) {
+      extentRef.current = {
+        x: Math.max(extentRef.current.x, Math.min(x, c.clientWidth / scale)),
+        y: Math.max(extentRef.current.y, Math.min(y, c.clientHeight / scale)),
+      };
+    }
     ctx.beginPath();
     ctx.moveTo(lastPointRef.current.x, lastPointRef.current.y);
     ctx.lineTo(p.x, p.y);
@@ -110,15 +151,16 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
 
   const handleClear = () => {
     const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    ctx.save();
+    strokesRef.current = [];
+    extentRef.current = { x: 0, y: 0 };
+    scaleRef.current = 1;
+    drawingRef.current = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.scale(dpr, dpr);
-    ctx.restore();
     updateEmpty(true);
   };
 
@@ -130,7 +172,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, Props>(function Signa
       getBlob: () =>
         new Promise<Blob | null>((resolve) => {
           const c = canvasRef.current;
-          if (!c) return resolve(null);
+          if (!c || !strokesRef.current.length) return resolve(null);
           // Render onto a clean white background so it looks good in the PDF.
           const tmp = document.createElement("canvas");
           tmp.width = c.width;

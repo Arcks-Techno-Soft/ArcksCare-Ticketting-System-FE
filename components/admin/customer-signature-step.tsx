@@ -12,9 +12,8 @@ import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pa
  * (CR-001, FR-SIG-07). Choosing "Take photo" or "Skip" submits everything in
  * one request.
  *
- * The confirmed signature is kept while the photo is offered, because the pad
- * goes blank when the window resizes - as it can when a phone's camera opens.
- * It also lets a failed request be retried without signing again.
+ * The confirmed signature is kept while the photo is offered, so a failed
+ * request can be retried without signing again.
  */
 export function CustomerSignatureStep({
   kind,

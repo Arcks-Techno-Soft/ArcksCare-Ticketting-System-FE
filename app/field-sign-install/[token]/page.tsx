@@ -332,8 +332,6 @@ export default function InstallationFieldSignPage() {
             />
           </FieldGroup>
 
-          {/* Before the pad: opening a phone's camera can resize the window,
-              which clears the signature. */}
           <CustomerPhotoField photo={photo} onChange={setPhoto} />
 
           <SignaturePad ref={custPadRef} onChangeIsEmpty={setCustEmpty} height={160} />
