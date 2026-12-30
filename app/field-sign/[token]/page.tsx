@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, FieldGroup } from "@/components/ui/Field";
 import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
+import { CustomerPhotoField } from "@/components/customer-photo-field";
 import { FileDropZone, type SelectedFile } from "@/components/file-drop-zone";
 import { fmtIst } from "@/lib/format-date";
 import { BrandMark } from "@/components/brand-mark";
@@ -39,7 +40,6 @@ type FieldDoc = {
   engineer_name?: string | null;
   resolved_at?: string | null;
   customer_signed_at?: string | null;
-  engineer_signed_at?: string | null;
   sub_engineers: SubEngineer[];
   completed: boolean;
 };
@@ -53,14 +53,13 @@ export default function FieldSignPage() {
   const [subId, setSubId] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [custEmpty, setCustEmpty] = useState(true);
-  const [engEmpty, setEngEmpty] = useState(true);
   // Named on the success screen; the API doesn't return the collector.
   const [collectedBy, setCollectedBy] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
   const [media, setMedia] = useState<SelectedFile[]>([]);
   const custPadRef = useRef<SignaturePadHandle>(null);
-  const engPadRef = useRef<SignaturePadHandle>(null);
 
   const fetchDoc = useCallback(async () => {
     try {
@@ -104,17 +103,12 @@ export default function FieldSignPage() {
       setSubmitError("Capture the customer's signature before submitting.");
       return;
     }
-    const engBlob = await engPadRef.current?.getBlob();
-    if (!engBlob || engEmpty) {
-      setSubmitError("Add your own signature before submitting.");
-      return;
-    }
     setSubmitting(true);
     const fd = new FormData();
     fd.append("sub_engineer_id", String(subId));
     fd.append("customer_signer_name", customerName.trim());
     fd.append("customer_signature", custBlob, "customer-signature.png");
-    fd.append("engineer_signature", engBlob, "subengineer-signature.png");
+    if (photo) fd.append("photo", photo, photo.name);
     // Optional photos/videos of the on-site work — never required.
     media.forEach(({ file }) => fd.append("media", file, file.name));
     try {
@@ -167,7 +161,6 @@ export default function FieldSignPage() {
 
   // Already submitted, or the customer signed another way — link is now spent.
   if (doc.completed) {
-    const bothSigned = !!doc.engineer_signed_at;
     return (
       <Layout>
         <div className="mx-auto max-w-md py-24 text-center animate-rise-in">
@@ -178,11 +171,10 @@ export default function FieldSignPage() {
           </div>
           <p className="text-[12px] uppercase tracking-[0.18em] text-ink-subtle">Resolution submitted</p>
           <h1 className="mt-3 font-display text-4xl font-medium tracking-tightest text-ink">
-            {bothSigned ? "Signatures recorded." : "Customer already signed."}
+            Customer signature recorded.
           </h1>
           <p className="mt-4 text-[14.5px] leading-relaxed text-ink-muted">
-            {bothSigned ? "Both signatures" : "The customer's signature"} for{" "}
-            <strong>{doc.reference}</strong> {bothSigned ? "were" : "was"} submitted on{" "}
+            The customer&apos;s signature for <strong>{doc.reference}</strong> was submitted on{" "}
             <strong>{fmtIst(doc.customer_signed_at)}</strong>.
             {collectedBy && <> Collected by <strong>{collectedBy}</strong>.</>}{" "}
             Nothing more is needed here, and this link is no longer active.
@@ -199,12 +191,11 @@ export default function FieldSignPage() {
           Field resolution sign-off
         </p>
         <h1 className="mt-3 font-display text-5xl font-medium leading-[1.1] tracking-tightest text-ink md:text-6xl">
-          Collect both signatures.
+          Collect the customer&apos;s signature.
         </h1>
         <p className="mt-4 max-w-xl text-[15.5px] leading-relaxed text-ink-muted">
-          Review the resolution below with the customer. Capture the customer&apos;s
-          signature, then add your own to confirm the on-site work is complete.
-          Submitting completes the sign-off.
+          Review the resolution below with the customer, then hand them the device
+          to sign. Submitting completes the sign-off.
         </p>
 
         <div className="mt-10 overflow-hidden rounded-xl2 border border-line bg-white shadow-soft">
@@ -253,7 +244,7 @@ export default function FieldSignPage() {
           {doc.sub_engineers.length === 0 ? (
             <p className="rounded-xl2 border border-accent-danger/30 bg-white p-3.5 text-[13px] text-accent-danger">
               No sub-engineers are listed on this ticket. Ask the SK-POS Care
-              engineer to add you before signing.
+              engineer to add you before you collect the signature.
             </p>
           ) : doc.sub_engineers.length === 1 ? (
             <>
@@ -310,6 +301,22 @@ export default function FieldSignPage() {
           )}
         </div>
 
+        {/* ---- Photos & videos (optional) ---- */}
+        <div className="mt-12 space-y-6">
+          <div>
+            <h2 className="font-display text-2xl font-medium tracking-tight text-ink">
+              Photos &amp; videos{" "}
+              <span className="text-[15px] font-normal text-ink-subtle">(optional)</span>
+            </h2>
+            <p className="mt-1 text-[13px] text-ink-muted">
+              Add photos or short videos of the completed work if you&apos;d like.
+              These are optional and won&apos;t hold up sign-off.
+            </p>
+          </div>
+
+          <FileDropZone files={media} onChange={setMedia} />
+        </div>
+
         {/* ---- Customer signature ---- */}
         <div className="mt-12 space-y-6">
           <div>
@@ -331,37 +338,11 @@ export default function FieldSignPage() {
             />
           </FieldGroup>
 
+          {/* Before the pad: opening a phone's camera can resize the window,
+              which clears the signature. */}
+          <CustomerPhotoField photo={photo} onChange={setPhoto} />
+
           <SignaturePad ref={custPadRef} onChangeIsEmpty={setCustEmpty} height={160} />
-        </div>
-
-        {/* ---- Photos & videos (optional) ---- */}
-        <div className="mt-12 space-y-6">
-          <div>
-            <h2 className="font-display text-2xl font-medium tracking-tight text-ink">
-              Photos &amp; videos{" "}
-              <span className="text-[15px] font-normal text-ink-subtle">(optional)</span>
-            </h2>
-            <p className="mt-1 text-[13px] text-ink-muted">
-              Add photos or short videos of the completed work if you&apos;d like.
-              These are optional and won&apos;t hold up sign-off.
-            </p>
-          </div>
-
-          <FileDropZone files={media} onChange={setMedia} />
-        </div>
-
-        {/* ---- Sub-engineer signature ---- */}
-        <div className="mt-12 space-y-6">
-          <div>
-            <h2 className="font-display text-2xl font-medium tracking-tight text-ink">
-              Your signature
-            </h2>
-            <p className="mt-1 text-[13px] text-ink-muted">
-              Sign below to confirm you completed the on-site service.
-            </p>
-          </div>
-
-          <SignaturePad ref={engPadRef} onChangeIsEmpty={setEngEmpty} height={160} />
 
           <AnimatePresence>
             {submitError && (
@@ -385,7 +366,6 @@ export default function FieldSignPage() {
                 subId == null ||
                 customerName.trim().length < 2 ||
                 custEmpty ||
-                engEmpty ||
                 doc.sub_engineers.length === 0
               }
               loading={submitting}
@@ -396,7 +376,7 @@ export default function FieldSignPage() {
           </div>
 
           <p className="text-[12px] text-ink-subtle">
-            By submitting, both parties acknowledge the resolution above and that
+            By signing, the customer acknowledges the resolution above and that
             the device is working as expected.
           </p>
         </div>
