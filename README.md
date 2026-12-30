@@ -26,10 +26,14 @@ The site is at http://localhost:3000. Start the backend first (see its README), 
 
 ```
 npx tsc --noEmit -p .
+npm run lint
+npm test
 npm run build
 ```
 
-There are no automated tests. `npm run lint` does not work with the installed Next.js version.
+- `npm run lint` still fails on older code: 38 `react-hooks/set-state-in-effect` errors.
+- `npm test` runs the small tests in `tests/` with Node's own test runner. It needs Node.js 22.18 or
+  later. There are no browser tests.
 
 ## Backend endpoints used by CR-001
 
