@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ import { Label, Input, Select } from "@/components/ui/Field";
 import { EngineerPicker, type Engineer } from "@/components/admin/engineer-picker";
 import { HoldDialog } from "@/components/admin/hold-dialog";
 import { HoldBadge } from "@/components/admin/status-badge";
-import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
+import { CustomerSignatureStep } from "@/components/admin/customer-signature-step";
 import { AttemptsBlock, type AttemptView } from "@/components/admin/attempts-block";
 import {
   SubEngineers,
@@ -91,7 +91,6 @@ type Installation = {
     id: number;
     customer_signer_name?: string | null;
     customer_signed_at?: string | null;
-    engineer_signed_at?: string | null;
     pdf_generated_at?: string | null;
     customer_sign_token: string;
     field_sign_link_generated_at?: string | null;
@@ -408,17 +407,18 @@ export default function InstallationDetailPage() {
   };
 
   const handleClose = () => {
-    if (!confirm("Mark this installation as complete? You'll then capture both signatures.")) return;
+    if (!confirm("Mark this installation as complete? You'll then capture the customer's signature.")) return;
     callAction("close", "/close");
   };
 
-  const handleCustomerSign = async (blob: Blob, signerName: string) => {
+  const handleCustomerSign = async (blob: Blob, signerName: string, photo: File | null) => {
     setError(null);
     setActing("customer-sign");
     try {
       const fd = new FormData();
       fd.append("signer_name", signerName.trim());
       fd.append("signature", blob, "customer-signature.png");
+      if (photo) fd.append("photo", photo);
       const res = await authFetch(
         `${API_BASE_URL}/api/v1/admin/installations/${reference}/sign-customer`,
         { method: "POST", body: fd }
@@ -436,34 +436,6 @@ export default function InstallationDetailPage() {
       await fetchAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Customer signature failed");
-    } finally {
-      setActing(null);
-    }
-  };
-
-  const handleEngineerSign = async (blob: Blob) => {
-    setError(null);
-    setActing("engineer-sign");
-    try {
-      const fd = new FormData();
-      fd.append("signature", blob, "engineer-signature.png");
-      const res = await authFetch(
-        `${API_BASE_URL}/api/v1/admin/installations/${reference}/sign-engineer`,
-        { method: "POST", body: fd }
-      );
-      if (!res.ok) {
-        const t = await res.text();
-        let msg = `${res.status}`;
-        try {
-          msg = JSON.parse(t).detail ?? msg;
-        } catch {
-          msg = t.slice(0, 200);
-        }
-        throw new Error(msg);
-      }
-      await fetchAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Engineer signature failed");
     } finally {
       setActing(null);
     }
@@ -537,7 +509,7 @@ export default function InstallationDetailPage() {
   const canWorkAttempts =
     (canModerate || isAssignee) && !onHold && inst.status === "ASSIGNED";
   // Only Manager/Admin/Owner park and un-park, and only while the visit is
-  // still outstanding (COMPLETED is done bar the signatures).
+  // still outstanding (COMPLETED is done bar the signature).
   const canHold =
     canModerate && !onHold && (inst.status === "NEW" || inst.status === "ASSIGNED");
   const canResume = canModerate && onHold;
@@ -548,10 +520,7 @@ export default function InstallationDetailPage() {
   const canClose =
     isAssignee && !onHold && inst.status === "ASSIGNED" && !openAttempt && endedAttempts > 0;
   const customerSigned = !!inst.resolution?.customer_signed_at;
-  const engineerSigned = !!inst.resolution?.engineer_signed_at;
   const canCaptureCustomer = isAssignee && inst.status === "COMPLETED" && !customerSigned;
-  const canEngineerSign =
-    isAssignee && inst.status === "COMPLETED" && customerSigned && !engineerSigned;
   // Admin/Manager or the assigned engineer can view the installation report.
   const canDownloadPdf =
     (canModerate || isAssignee) &&
@@ -568,27 +537,26 @@ export default function InstallationDetailPage() {
   // figure is often known only after the work is done.
   const canManageSubEngineers =
     (canModerate || isAssignee) && !onHold && inst.status !== "CLOSED";
-  // The off-field signing link needs a resolution (created when the engineer
-  // marks the installation complete) and at least one sub-engineer to sign.
+  // The field-signing link needs a resolution (created when the engineer marks
+  // the installation complete) and at least one sub-engineer to use it.
   const hasSubEngineer = (inst.sub_engineers?.length ?? 0) > 0;
   const fieldMode = !!inst.resolution?.field_sign_link_generated_at;
   const canGenerateFieldLink =
     (canModerate || isAssignee) &&
     inst.status === "COMPLETED" &&
     hasSubEngineer &&
-    !customerSigned &&
-    !engineerSigned;
-  // Whether the off-field signing section belongs on screen at all. Kept
+    !customerSigned;
+  // Whether the field-signing section belongs on screen at all. Kept
   // separate from canGenerateFieldLink so the section can explain what's
   // missing instead of vanishing: hiding it outright made the feature look
   // broken, since only a couple of installations ever meet every condition.
   const fieldLinkRelevant =
-    (canModerate || isAssignee) && !customerSigned && !engineerSigned;
+    (canModerate || isAssignee) && !customerSigned;
   const fieldLinkBlockedReason =
     inst.status !== "COMPLETED"
       ? "Available once the installation is marked completed — the sign-off link is created with the resolution."
       : !hasSubEngineer
-      ? "Add a sub-engineer above first — the link is what they use to sign on site."
+      ? "Add a sub-engineer above first — they use the link to collect the customer's signature on site."
       : null;
   // Once generated, rebuild the shareable URL from the token so it always
   // points at this origin.
@@ -1262,7 +1230,7 @@ export default function InstallationDetailPage() {
                     <>
                       <p className="text-[12.5px] text-ink-muted">
                         When the install is done on-site, finish it. You&apos;ll capture
-                        both signatures next.
+                        the customer&apos;s signature next.
                       </p>
                       <Button
                         type="button"
@@ -1291,11 +1259,11 @@ export default function InstallationDetailPage() {
                 </div>
               )}
 
-              {/* Signatures status */}
+              {/* Sign-off status */}
               {inst.status === "COMPLETED" && inst.resolution && (
                 <div className="mt-5 border-t border-line pt-5">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-                    Signatures
+                    Sign-off
                   </p>
                   <div className="mt-2 space-y-1.5 text-[13px]">
                     <div className="flex items-center gap-2">
@@ -1315,31 +1283,21 @@ export default function InstallationDetailPage() {
                         )}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          engineerSigned ? "bg-emerald-500" : "bg-neutral-300"
-                        }`}
-                      />
-                      <span className="text-ink">
-                        Engineer: {engineerSigned ? "signed" : "pending"}
-                      </span>
-                    </div>
                   </div>
                 </div>
               )}
 
-              {/* Off-field signing — generate a link to send the sub-engineer,
-                  who captures both signatures and installation photos on site. */}
+              {/* Field-signing link — sent to the sub-engineer, who collects the
+                  customer's signature and optional photos on site. */}
               {fieldLinkRelevant && !fieldMode && (
                 <div className="mt-5 border-t border-line pt-5">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-                    Off-field signing
+                    Field-signing link
                   </p>
                   <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
                     Can&apos;t be on site? Generate a link and send it to the
-                    sub-engineer — they capture the customer&apos;s signature,
-                    their own, and photos of the finished installation.
+                    sub-engineer — they collect the customer&apos;s signature and
+                    optional photos of the finished installation.
                   </p>
                   <Button
                     className="mt-3 w-full"
@@ -1348,7 +1306,7 @@ export default function InstallationDetailPage() {
                     loading={acting === "field-link"}
                     onClick={handleGenerateFieldLink}
                   >
-                    Generate sub-engineer signing link
+                    Generate field-signing link
                   </Button>
                   {fieldLinkBlockedReason && (
                     <p className="mt-2 text-[12.5px] text-amber-700">
@@ -1358,10 +1316,10 @@ export default function InstallationDetailPage() {
                 </div>
               )}
 
-              {fieldMode && !engineerSigned && fieldSignUrl && (
+              {fieldMode && !customerSigned && fieldSignUrl && (
                 <div className="mt-5 border-t border-line pt-5">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-                    Sub-engineer signing link
+                    Field-signing link
                   </p>
                   <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
                     Send this to the sub-engineer. On-site signing here is paused
@@ -1376,13 +1334,6 @@ export default function InstallationDetailPage() {
                   defaultName={inst.contact_name}
                   busy={acting === "customer-sign"}
                   onSubmit={handleCustomerSign}
-                />
-              )}
-
-              {canEngineerSign && !fieldMode && (
-                <EngineerSignBox
-                  busy={acting === "engineer-sign"}
-                  onSubmit={handleEngineerSign}
                 />
               )}
 
@@ -1656,6 +1607,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/** Holds the name for the shared step. The contact name is filled in once. */
 function CustomerSignBox({
   defaultName,
   busy,
@@ -1663,94 +1615,18 @@ function CustomerSignBox({
 }: {
   defaultName: string;
   busy: boolean;
-  onSubmit: (blob: Blob, name: string) => void | Promise<void>;
+  onSubmit: (blob: Blob, name: string, photo: File | null) => void | Promise<void>;
 }) {
-  const padRef = useRef<SignaturePadHandle>(null);
-  const [empty, setEmpty] = useState(true);
   const [name, setName] = useState(defaultName ?? "");
-
-  const submit = async () => {
-    const blob = await padRef.current?.getBlob();
-    if (!blob) return;
-    await onSubmit(blob, name.trim());
-    padRef.current?.clear();
-  };
-
   return (
-    <div className="mt-5 border-t border-line pt-5">
-      <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-        Step 1 · Customer signature
-      </p>
-      <p className="mt-1 text-[12.5px] text-ink-muted">
-        Pass the device to the customer to capture their signature.
-      </p>
-      <div className="mt-3">
-        <Label htmlFor="cust_name" required>Customer name</Label>
-        <input
-          id="cust_name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-xl2 border border-line bg-white px-3 py-2.5 text-[14px] text-ink transition-all hover:border-line-strong focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10"
-          placeholder="Full name"
-        />
-      </div>
-      <div className="mt-3">
-        <SignaturePad ref={padRef} onChangeIsEmpty={setEmpty} height={160} />
-      </div>
-      <Button
-        type="button"
-        variant="primary"
-        size="md"
-        disabled={empty || name.trim().length < 2}
-        loading={busy}
-        onClick={submit}
-        className="mt-3 w-full"
-      >
-        Submit customer signature
-      </Button>
-    </div>
-  );
-}
-
-function EngineerSignBox({
-  busy,
-  onSubmit,
-}: {
-  busy: boolean;
-  onSubmit: (blob: Blob) => void | Promise<void>;
-}) {
-  const padRef = useRef<SignaturePadHandle>(null);
-  const [empty, setEmpty] = useState(true);
-
-  const submit = async () => {
-    const blob = await padRef.current?.getBlob();
-    if (!blob) return;
-    await onSubmit(blob);
-    padRef.current?.clear();
-  };
-
-  return (
-    <div className="mt-5 border-t border-line pt-5">
-      <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-        Step 2 · Your countersignature
-      </p>
-      <p className="mt-1 text-[12.5px] text-ink-muted">
-        Signing closes the installation and generates the PDF.
-      </p>
-      <div className="mt-3">
-        <SignaturePad ref={padRef} onChangeIsEmpty={setEmpty} height={160} />
-      </div>
-      <Button
-        type="button"
-        variant="primary"
-        size="md"
-        disabled={empty}
-        loading={busy}
-        onClick={submit}
-        className="mt-3 w-full"
-      >
-        Sign &amp; close
-      </Button>
+    <div className="mt-5">
+      <CustomerSignatureStep
+        kind="installation"
+        name={name}
+        onNameChange={setName}
+        busy={busy}
+        onSubmit={onSubmit}
+      />
     </div>
   );
 }
@@ -1788,9 +1664,18 @@ function labelForEvent(e: InstallEvent): string {
     case "REASSIGNED":
       return `Reassigned to ${(e.payload as { engineer_name?: string } | null)?.engineer_name ?? "engineer"}`;
     case "NOTE_ADDED": return "Note added";
-    case "COMPLETED": return "Marked complete — awaiting signatures";
-    case "CUSTOMER_SIGNED": return "Customer signed";
+    case "COMPLETED": return "Marked complete — awaiting customer signature";
+    case "CUSTOMER_SIGNED": {
+      const p = (e.payload as { collected_by?: string } | null) ?? {};
+      return p.collected_by ? `Customer signed — collected by ${p.collected_by}` : "Customer signed";
+    }
+    case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
+    // Only on old records (FR-SIG-16).
     case "ENGINEER_SIGNED": return "Engineer signed";
+    case "SUB_ENGINEER_SIGNED": {
+      const p = (e.payload as { signer_name?: string } | null) ?? {};
+      return p.signer_name ? `Sub-engineer signed (${p.signer_name})` : "Sub-engineer signed";
+    }
     case "CLOSED": return "Closed";
     case "DECLINED": {
       const p = (e.payload as { reason?: string } | null) ?? {};

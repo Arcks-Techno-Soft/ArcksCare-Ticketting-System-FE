@@ -147,8 +147,8 @@ export default function CustomerSignPage() {
           </h1>
           <p className="mt-4 text-[14.5px] leading-relaxed text-ink-muted">
             Your signature for <strong>{doc.reference}</strong> was received on{" "}
-            <strong>{fmtIst(doc.customer_signed_at)}</strong>. Our engineer will
-            counter-sign and close the ticket. A copy of the signed document will be retained for your records.
+            <strong>{fmtIst(doc.customer_signed_at)}</strong>. A copy of the signed
+            document will be retained for your records.
           </p>
         </div>
       </Layout>
@@ -166,7 +166,6 @@ export default function CustomerSignPage() {
         </h1>
         <p className="mt-4 max-w-xl text-[15.5px] leading-relaxed text-ink-muted">
           Please review the resolution below. If everything looks right, sign to confirm.
-          Once you submit, our engineer will counter-sign and close the ticket.
         </p>
 
         <div className="mt-10 overflow-hidden rounded-xl2 border border-line bg-white shadow-soft">
