@@ -2320,9 +2320,10 @@ function ActionPanel(props: {
     !onHold &&
     ticket.status !== "OPEN";
 
-  // Signing state — the customer signs in-app, or remotely via a sub-engineer
-  // link for tickets resolved away from base. The sub-engineer signs there too.
+  // Signing state — the customer signs in-app, or on a field-signing link that
+  // a sub-engineer opens for tickets resolved away from base.
   const customerSigned = !!ticket.resolution?.customer_signed_at;
+  // Only on old records, from when the sub-engineer also signed on the link.
   const subEngineerSigned = !!ticket.resolution?.engineer_signed_at;
   // A third-party ticket has no signature: its PDF is only made when the
   // assignee confirms sign-off, so the PDF date marks it as confirmed.
@@ -2345,7 +2346,7 @@ function ActionPanel(props: {
     isThirdParty && isMyTicket && ticket.status === "RESOLVED" && !!ticket.resolution && !signoffConfirmed;
   const thirdPartyDetailsSaved =
     !!ticket.third_party_device_name?.trim() && !!ticket.third_party_issue_info?.trim();
-  // Generate the remote sub-engineer signing link — only once a sub-engineer
+  // Generate the field-signing link — only once a sub-engineer
   // is on the ticket and signing hasn't started on-site. Not for third-party
   // (that flow collects a customer signature, which third-party doesn't use).
   const canGenerateFieldLink =
@@ -2797,20 +2798,15 @@ function ActionPanel(props: {
                 </span>
               </div>
             )}
-            {/* Hidden if the customer signed on the normal link instead. */}
-            {fieldMode && (subEngineerSigned || !customerSigned) && (
+            {fieldMode && subEngineerSigned && (
               <div className="flex items-center gap-2">
-                <span className={`h-1.5 w-1.5 rounded-full ${subEngineerSigned ? "bg-emerald-500" : "bg-neutral-300"}`} />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 <span className="text-ink">
                   Sub-engineer:{" "}
-                  {subEngineerSigned ? (
-                    ticket.resolution.engineer_signer_name ? (
-                      <>signed by <strong>{ticket.resolution.engineer_signer_name}</strong></>
-                    ) : (
-                      "signed"
-                    )
+                  {ticket.resolution.engineer_signer_name ? (
+                    <>signed by <strong>{ticket.resolution.engineer_signer_name}</strong></>
                   ) : (
-                    "pending"
+                    "signed"
                   )}
                 </span>
               </div>
@@ -2818,8 +2814,8 @@ function ActionPanel(props: {
           </div>
           {fieldMode && !customerSigned && (
             <p className="mt-3 text-[12px] text-ink-subtle">
-              Waiting for the sub-engineer to submit the customer&apos;s signature and
-              their own via the shared link.
+              Waiting for the sub-engineer to submit the customer&apos;s signature via
+              the field-signing link.
             </p>
           )}
           {!isThirdParty && !fieldMode && !customerSigned && !canCaptureCustomer && (
@@ -2976,16 +2972,15 @@ function ActionPanel(props: {
         </div>
       )}
 
-      {/* ------------------- remote sub-engineer signing -------------------- */}
+      {/* ------------------- field-signing link -------------------- */}
       {canGenerateFieldLink && (
         <div className="border-t border-line pt-5">
           <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-            Remote signing
+            Field-signing link
           </p>
           <p className="mt-1 text-[12.5px] text-ink-muted">
             Generate a no-login link and send it to the sub-engineer. They collect
-            the customer&apos;s signature and their own to complete sign-off.
-            Generating the link disables on-site signing here.
+            the customer&apos;s signature, which completes sign-off. Generating the link disables on-site signing here.
           </p>
           <Button
             type="button"
@@ -2995,7 +2990,7 @@ function ActionPanel(props: {
             onClick={onGenerateFieldLink}
             className="mt-3 w-full"
           >
-            Generate sub-engineer signing link
+            Generate field-signing link
           </Button>
         </div>
       )}
@@ -3003,7 +2998,7 @@ function ActionPanel(props: {
       {fieldMode && !customerSigned && (
         <div className="border-t border-line pt-5">
           <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-            Sub-engineer signing link
+            Field-signing link
           </p>
           <p className="mt-1 text-[12.5px] text-ink-muted">
             Send this link to the sub-engineer (WhatsApp, SMS, email). It opens
@@ -3498,14 +3493,15 @@ function labelForEvent(e: TicketEvent): string {
     case "RESOLVED": return "Marked resolved";
     case "FIELD_SIGN_LINK_GENERATED": return "Remote signing link generated";
     case "CUSTOMER_SIGNED": {
-      const p = (e.payload as { signer_name?: string } | null) ?? {};
-      return p.signer_name ? `Customer signed (${p.signer_name})` : "Customer signed";
+      const p = (e.payload as { signer_name?: string; collected_by?: string } | null) ?? {};
+      const label = p.signer_name ? `Customer signed (${p.signer_name})` : "Customer signed";
+      return p.collected_by ? `${label} — collected by ${p.collected_by}` : label;
     }
     case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
     case "SIGNOFF_CONFIRMED": return "Sign-off confirmed";
     // From the CR-001 changeover script, on tickets still waiting for parts.
     case "PDF_GENERATED": return "Resolution PDF generated";
-    // Only on records signed before CR-001.
+    // Only on old records (FR-SIG-16).
     case "ENGINEER_SIGNED": return "Engineer signed";
     case "SUB_ENGINEER_SIGNED": {
       const p = (e.payload as { signer_name?: string } | null) ?? {};

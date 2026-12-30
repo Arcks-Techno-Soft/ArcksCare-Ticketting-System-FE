@@ -537,8 +537,8 @@ export default function InstallationDetailPage() {
   // figure is often known only after the work is done.
   const canManageSubEngineers =
     (canModerate || isAssignee) && !onHold && inst.status !== "CLOSED";
-  // The off-field signing link needs a resolution (created when the engineer
-  // marks the installation complete) and at least one sub-engineer to sign.
+  // The field-signing link needs a resolution (created when the engineer marks
+  // the installation complete) and at least one sub-engineer to use it.
   const hasSubEngineer = (inst.sub_engineers?.length ?? 0) > 0;
   const fieldMode = !!inst.resolution?.field_sign_link_generated_at;
   const canGenerateFieldLink =
@@ -546,7 +546,7 @@ export default function InstallationDetailPage() {
     inst.status === "COMPLETED" &&
     hasSubEngineer &&
     !customerSigned;
-  // Whether the off-field signing section belongs on screen at all. Kept
+  // Whether the field-signing section belongs on screen at all. Kept
   // separate from canGenerateFieldLink so the section can explain what's
   // missing instead of vanishing: hiding it outright made the feature look
   // broken, since only a couple of installations ever meet every condition.
@@ -556,7 +556,7 @@ export default function InstallationDetailPage() {
     inst.status !== "COMPLETED"
       ? "Available once the installation is marked completed — the sign-off link is created with the resolution."
       : !hasSubEngineer
-      ? "Add a sub-engineer above first — the link is what they use to sign on site."
+      ? "Add a sub-engineer above first — they use the link to collect the customer's signature on site."
       : null;
   // Once generated, rebuild the shareable URL from the token so it always
   // points at this origin.
@@ -1287,18 +1287,17 @@ export default function InstallationDetailPage() {
                 </div>
               )}
 
-              {/* Off-field signing — generate a link to send the sub-engineer,
-                  who captures the customer's signature, their own, and installation
-                  photos on site. */}
+              {/* Field-signing link — sent to the sub-engineer, who collects the
+                  customer's signature and optional photos on site. */}
               {fieldLinkRelevant && !fieldMode && (
                 <div className="mt-5 border-t border-line pt-5">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-                    Off-field signing
+                    Field-signing link
                   </p>
                   <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
                     Can&apos;t be on site? Generate a link and send it to the
-                    sub-engineer — they capture the customer&apos;s signature,
-                    their own, and photos of the finished installation.
+                    sub-engineer — they collect the customer&apos;s signature and
+                    optional photos of the finished installation.
                   </p>
                   <Button
                     className="mt-3 w-full"
@@ -1307,7 +1306,7 @@ export default function InstallationDetailPage() {
                     loading={acting === "field-link"}
                     onClick={handleGenerateFieldLink}
                   >
-                    Generate sub-engineer signing link
+                    Generate field-signing link
                   </Button>
                   {fieldLinkBlockedReason && (
                     <p className="mt-2 text-[12.5px] text-amber-700">
@@ -1320,7 +1319,7 @@ export default function InstallationDetailPage() {
               {fieldMode && !customerSigned && fieldSignUrl && (
                 <div className="mt-5 border-t border-line pt-5">
                   <p className="text-[11px] uppercase tracking-[0.16em] text-ink-subtle">
-                    Sub-engineer signing link
+                    Field-signing link
                   </p>
                   <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
                     Send this to the sub-engineer. On-site signing here is paused
@@ -1666,9 +1665,12 @@ function labelForEvent(e: InstallEvent): string {
       return `Reassigned to ${(e.payload as { engineer_name?: string } | null)?.engineer_name ?? "engineer"}`;
     case "NOTE_ADDED": return "Note added";
     case "COMPLETED": return "Marked complete — awaiting customer signature";
-    case "CUSTOMER_SIGNED": return "Customer signed";
+    case "CUSTOMER_SIGNED": {
+      const p = (e.payload as { collected_by?: string } | null) ?? {};
+      return p.collected_by ? `Customer signed — collected by ${p.collected_by}` : "Customer signed";
+    }
     case "CUSTOMER_PHOTO_CAPTURED": return "Customer photo captured";
-    // Only on records signed before CR-001.
+    // Only on old records (FR-SIG-16).
     case "ENGINEER_SIGNED": return "Engineer signed";
     case "SUB_ENGINEER_SIGNED": {
       const p = (e.payload as { signer_name?: string } | null) ?? {};
