@@ -17,7 +17,10 @@ type DateInput = string | number | Date | null | undefined;
 
 function toDate(input: DateInput): Date | null {
   if (input == null || input === "") return null;
-  const d = input instanceof Date ? input : new Date(input);
+  // The API's times are UTC. With SQLite (local only) they come without a time
+  // zone, which the browser would read as local time.
+  const noZone = typeof input === "string" && /T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(input);
+  const d = input instanceof Date ? input : new Date(noZone ? `${input}Z` : input);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
