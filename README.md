@@ -31,7 +31,8 @@ npm test
 npm run build
 ```
 
-- `npm run lint` still fails on older code: 38 `react-hooks/set-state-in-effect` errors.
+- `npm run lint` passes with warnings. `react-hooks/set-state-in-effect` is only a warning, because
+  older code breaks it in 38 places.
 - `npm test` runs the small tests in `tests/` with Node's own test runner. It needs Node.js 22.18 or
   later. There are no browser tests.
 
