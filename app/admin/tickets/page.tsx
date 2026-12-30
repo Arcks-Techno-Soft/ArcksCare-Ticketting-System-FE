@@ -13,6 +13,7 @@ import { fmtIst, fmtIstTime, fmtIstDateDMY, fmtIstDaysAgo } from "@/lib/format-d
 import { CloseTicketDialog } from "@/components/admin/close-ticket-dialog";
 import { DeleteTicketDialog } from "@/components/admin/delete-ticket-dialog";
 import { LatestNotePopover } from "@/components/admin/latest-note-popover";
+import { ReportDownload } from "@/components/admin/report-download";
 
 type AdminTicket = {
   id: number;
@@ -494,47 +495,51 @@ export default function AdminTicketsPage() {
             </div>
           )}
 
-          {/* Status pill counts */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("")}
-              className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                statusFilter === ""
-                  ? "border-ink bg-ink text-white"
-                  : "border-line bg-white text-ink hover:border-ink-soft"
-              }`}
-            >
-              All · {allCount}
-            </button>
-            {STATUSES.map((s) => {
-              const active = statusFilter === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStatusFilter(active ? "" : s)}
-                  className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                    active
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-white text-ink hover:border-ink-soft"
-                  }`}
-                >
-                  {s.charAt(0) + s.slice(1).toLowerCase()} {counts[s] ? `· ${counts[s]}` : ""}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setHoldFilter(holdFilter === "held" ? "" : "held")}
-              className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
-                holdFilter === "held"
-                  ? "border-amber-500 bg-amber-500 text-white"
-                  : "border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500"
-              }`}
-            >
-              On hold {holdTotal ? `· ${holdTotal}` : ""}
-            </button>
+          <div className="flex flex-col items-end gap-3">
+            <ReportDownload kind="ticket" />
+
+            {/* Status pill counts */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStatusFilter("")}
+                className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                  statusFilter === ""
+                    ? "border-ink bg-ink text-white"
+                    : "border-line bg-white text-ink hover:border-ink-soft"
+                }`}
+              >
+                All · {allCount}
+              </button>
+              {STATUSES.map((s) => {
+                const active = statusFilter === s;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStatusFilter(active ? "" : s)}
+                    className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                      active
+                        ? "border-ink bg-ink text-white"
+                        : "border-line bg-white text-ink hover:border-ink-soft"
+                    }`}
+                  >
+                    {s.charAt(0) + s.slice(1).toLowerCase()} {counts[s] ? `· ${counts[s]}` : ""}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setHoldFilter(holdFilter === "held" ? "" : "held")}
+                className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${
+                  holdFilter === "held"
+                    ? "border-amber-500 bg-amber-500 text-white"
+                    : "border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500"
+                }`}
+              >
+                On hold {holdTotal ? `· ${holdTotal}` : ""}
+              </button>
+            </div>
           </div>
         </div>
 
