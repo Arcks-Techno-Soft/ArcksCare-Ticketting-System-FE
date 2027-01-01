@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/admin-shell";
+import { RepeatBusinesses, type RepeatBusiness } from "@/components/admin/repeat-businesses";
 import { useAuth, API_BASE_URL, isAdminLevel } from "@/lib/auth";
-import { fmtIstDateShort } from "@/lib/format-date";
+import { averagesByWeek, canApplyRange, countsByWeek, showWeekly } from "@/lib/analytics-range";
+import { fmtIstDate, fmtIstDateShort } from "@/lib/format-date";
+import { inboxHref } from "@/lib/inbox-link";
 
 type Analytics = {
   window_days: number;
@@ -15,6 +18,9 @@ type Analytics = {
   window_from?: string;
   window_to?: string;
   window_custom?: boolean;
+  // The exact bounds: a trailing window starts part-way through its first day.
+  window_start_at?: string;
+  window_end_at?: string;
   kpis: {
     total_tickets: number;
     open_tickets: number;
@@ -119,12 +125,7 @@ type Analytics = {
     }[];
     category_breakdown: { category: string; total: number }[];
   };
-  repeat_businesses?: {
-    business_name: string;
-    tickets: number;
-    open_now: number;
-    top_product: string;
-  }[];
+  repeat_businesses?: RepeatBusiness[];
 };
 
 const AGING_ORDER = ["0-2d", "3-7d", "8-14d", "15d+"];
@@ -149,17 +150,6 @@ const SERVICE_TYPE_LABELS: Record<string, string> = {
 
 /** ₹ with Indian digit grouping (1,23,456). */
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-/** Build a deep link into the ticket inbox. `label` is echoed in the inbox's
- *  banner so the user can see which slice they clicked through from. */
-function inboxHref(params: Record<string, string | number | undefined>, label: string) {
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") qs.set(k, String(v));
-  }
-  qs.set("label", label);
-  return `/admin/tickets?${qs.toString()}`;
-}
 
 const STATUS_LABELS: Record<string, string> = {
   OPEN: "Open",
@@ -211,7 +201,7 @@ export default function AnalyticsPage() {
         return;
       }
       if (!res.ok) {
-        // The API rejects reversed or over-long ranges with a message worth showing.
+        // The API rejects reversed ranges with a message worth showing.
         const detail = await res
           .json()
           .then((b) => (typeof b?.detail === "string" ? b.detail : null))
@@ -246,6 +236,16 @@ export default function AnalyticsPage() {
       ? { created_from: data.window_from, created_to: data.window_to }
       : { created_within_days: days };
 
+  // Labels describe the data on screen: a custom range shows its own dates, not
+  // the last preset.
+  const shownDays = data?.window_days ?? days;
+  const customDates =
+    data?.window_custom && data.window_from && data.window_to
+      ? `${fmtIstDate(data.window_from)} – ${fmtIstDate(data.window_to)}`
+      : null;
+  const period = customDates ?? `last ${shownDays}d`;
+  const weekly = showWeekly(shownDays);
+
   return (
     <AdminShell>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
@@ -258,7 +258,7 @@ export default function AnalyticsPage() {
             <p className="mt-1 text-[13.5px] text-ink-muted">
               {view === "tickets" ? "Service calls" : "Installations"} ·{" "}
               {range
-                ? `${fmtIstDateShort(range.from)} – ${fmtIstDateShort(range.to)}${
+                ? `${fmtIstDate(range.from)} – ${fmtIstDate(range.to)}${
                     data?.window_days ? ` (${data.window_days} days)` : ""
                   }`
                 : `last ${days} days`}{" "}
@@ -338,7 +338,7 @@ export default function AnalyticsPage() {
                 />
                 <button
                   type="button"
-                  disabled={!draftFrom || !draftTo || draftFrom > draftTo}
+                  disabled={!canApplyRange(draftFrom, draftTo)}
                   onClick={() => {
                     setRange({ from: draftFrom, to: draftTo });
                     setShowCustom(false);
@@ -379,7 +379,7 @@ export default function AnalyticsPage() {
           </div>
         ) : data && view === "installations" ? (
           data.installations ? (
-            <InstallationsView data={data.installations} days={days} />
+            <InstallationsView data={data.installations} shownDays={shownDays} period={period} />
           ) : (
             <div className="mt-10 rounded-lg border border-line bg-surface-raised px-5 py-4 text-[13.5px] text-ink-muted">
               Installation analytics need a newer backend — the current API
@@ -392,10 +392,10 @@ export default function AnalyticsPage() {
                 carries the window's IST bounds so the list matches the tile. */}
             <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-4">
               <KpiCard
-                label={`Tickets · ${days}d`}
+                label={`Tickets · ${shownDays}d`}
                 value={data.kpis.window_tickets}
                 hint="Created within the window"
-                href={inboxHref({ ...win }, `tickets created in the last ${days} days`)}
+                href={inboxHref({ ...win }, customDates ? `tickets created ${customDates}` : `tickets created in the last ${shownDays} days`)}
               />
               <KpiCard
                 label="Currently open"
@@ -410,10 +410,10 @@ export default function AnalyticsPage() {
                 href={inboxHref({ on_hold: "true" }, "tickets on hold")}
               />
               <KpiCard
-                label={`Resolved · ${days}d`}
+                label={`Resolved · ${shownDays}d`}
                 value={data.kpis.window_resolved}
                 hint="Of tickets created in window"
-                href={inboxHref({ ...win, cohort: "resolved" }, `tickets resolved from the last ${days} days`)}
+                href={inboxHref({ ...win, cohort: "resolved" }, customDates ? `resolved tickets created ${customDates}` : `tickets resolved from the last ${shownDays} days`)}
               />
               <KpiCard
                 label="Avg resolution"
@@ -428,7 +428,7 @@ export default function AnalyticsPage() {
             {data.revenue && (
               <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
                 <KpiCard
-                  label={`Billed · ${days}d`}
+                  label={`Billed · ${shownDays}d`}
                   value={inr(data.revenue.billed_inr)}
                   hint={
                     data.revenue.untracked_tickets > 0
@@ -464,7 +464,7 @@ export default function AnalyticsPage() {
             {(data.warranty_mix || data.service_type_mix) && (
               <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {data.warranty_mix && (
-                  <ChartCard title="Warranty mix" subtitle={`Tickets created · last ${days}d`}>
+                  <ChartCard title="Warranty mix" subtitle={`Tickets created · ${period}`}>
                     <HorizontalBars
                       rows={WARRANTY_ORDER.filter((k) => (data.warranty_mix?.[k] ?? 0) > 0).map((k) => ({
                         label: WARRANTY_LABELS[k] ?? k,
@@ -482,7 +482,7 @@ export default function AnalyticsPage() {
                 {data.service_type_mix && (
                   <ChartCard
                     title="Site visit vs remote"
-                    subtitle={`Tickets created · last ${days}d — remote resolutions are the cheapest`}
+                    subtitle={`Tickets created · ${period} — remote resolutions are the cheapest`}
                   >
                     <HorizontalBars
                       rows={Object.entries(data.service_type_mix)
@@ -509,7 +509,7 @@ export default function AnalyticsPage() {
                 {data.sla_stages && (
                   <ChartCard
                     title="Response time & SLA"
-                    subtitle={`Created · last ${days}d — thresholds match the Reports page; hold time not subtracted here`}
+                    subtitle={`Created · ${period} — thresholds match the Reports page; hold time not subtracted here`}
                   >
                     <table className="w-full text-left text-[12.5px]">
                       <thead>
@@ -601,63 +601,36 @@ export default function AnalyticsPage() {
               <div className="mt-6">
                 <ChartCard
                   title="Repeat businesses"
-                  subtitle={`2+ tickets · last ${days}d — several tickets from one site is rarely coincidence`}
+                  subtitle={`2+ tickets · ${period} — several tickets from one site is rarely coincidence`}
                 >
-                  <table className="w-full text-left text-[12.5px]">
-                    <thead>
-                      <tr className="text-[10.5px] uppercase tracking-[0.12em] text-ink-subtle">
-                        <th className="py-2 font-medium">Business</th>
-                        <th className="py-2 font-medium">Most-ticketed product</th>
-                        <th className="py-2 text-right font-medium">Tickets</th>
-                        <th className="py-2 text-right font-medium">Open now</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.repeat_businesses.map((b) => (
-                        <tr key={b.business_name} className="transition-colors hover:bg-surface-raised">
-                          <td className="py-2.5 text-ink">
-                            <Link
-                              href={inboxHref(
-                                { ...win, business_name: b.business_name },
-                                `tickets from ${b.business_name}`
-                              )}
-                              className="hover:underline"
-                            >
-                              {b.business_name}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 text-ink-muted">{b.top_product}</td>
-                          <td className="py-2.5 text-right tabular-nums">{b.tickets}</td>
-                          <td className="py-2.5 text-right tabular-nums">
-                            {b.open_now > 0 ? (
-                              <Link
-                                href={inboxHref(
-                                  { business_name: b.business_name, cohort: "open" },
-                                  `open tickets from ${b.business_name}`
-                                )}
-                                className="text-amber-700 hover:underline"
-                              >
-                                {b.open_now}
-                              </Link>
-                            ) : (
-                              <span className="text-ink-subtle">0</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {/* A new range starts with every business closed. */}
+                  <RepeatBusinesses
+                    key={data.window_start_at}
+                    rows={data.repeat_businesses}
+                    range={
+                      data.window_start_at && data.window_end_at
+                        ? { created_at_from: data.window_start_at, created_at_to: data.window_end_at }
+                        : win
+                    }
+                  />
                 </ChartCard>
               </div>
             )}
 
             {/* Tickets per day + Status breakdown */}
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <ChartCard title="Tickets per day" subtitle="Created vs. Resolved" className="lg:col-span-2">
-                <DualLineChart series={data.tickets_per_day} />
+              <ChartCard
+                title={weekly ? "Tickets per week" : "Tickets per day"}
+                subtitle="Created vs. Resolved"
+                className="lg:col-span-2"
+              >
+                <DualLineChart
+                  series={weekly ? countsByWeek(data.tickets_per_day) : data.tickets_per_day}
+                  withYear={weekly}
+                />
               </ChartCard>
 
-              <ChartCard title="Status breakdown" subtitle={`Created · last ${days}d`}>
+              <ChartCard title="Status breakdown" subtitle={`Created · ${period}`}>
                 <StatusBars
                   buckets={data.by_status}
                   hrefFor={(s) =>
@@ -673,16 +646,19 @@ export default function AnalyticsPage() {
             {/* Resolution trend */}
             <div className="mt-6">
               <ChartCard
-                title="Average resolution time trend"
-                subtitle={`Hours · ${days} day window · only days with resolutions appear in the curve`}
+                title={`Average resolution time trend${weekly ? " per week" : ""}`}
+                subtitle={`Hours · ${shownDays} day window · only ${weekly ? "weeks" : "days"} with resolutions appear in the curve`}
               >
-                <TrendChart points={data.resolution_trend} />
+                <TrendChart
+                  points={weekly ? averagesByWeek(data.resolution_trend) : data.resolution_trend}
+                  withYear={weekly}
+                />
               </ChartCard>
             </div>
 
             {/* Issue + Engineer breakdowns */}
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ChartCard title="Avg resolution time by issue category" subtitle={`Hours · created · last ${days}d`}>
+              <ChartCard title="Avg resolution time by issue category" subtitle={`Hours · created · ${period}`}>
                 <HorizontalBars
                   rows={data.issue_breakdown.map((r) => ({
                     label: r.issue_category,
@@ -697,7 +673,7 @@ export default function AnalyticsPage() {
                 />
               </ChartCard>
 
-              <ChartCard title="Engineer performance" subtitle={`Assigned vs. resolved · avg hours · last ${days}d`}>
+              <ChartCard title="Engineer performance" subtitle={`Assigned vs. resolved · avg hours · ${period}`}>
                 <EngineerTable
                   rows={data.engineer_performance}
                   hrefFor={(e) =>
@@ -712,7 +688,7 @@ export default function AnalyticsPage() {
 
             {/* Product mix */}
             <div className="mt-6">
-              <ChartCard title="Tickets by product category" subtitle={`Total · warranty split · avg resolution hours · last ${days}d`}>
+              <ChartCard title="Tickets by product category" subtitle={`Total · warranty split · avg resolution hours · ${period}`}>
                 <ProductTable
                   rows={data.product_breakdown}
                   hrefFor={(p) => inboxHref({ ...win, product: p }, `${p} tickets`)}
@@ -837,12 +813,21 @@ const INSTALL_STATUS_ORDER = ["NEW", "ASSIGNED", "COMPLETED", "CLOSED"];
  *  manager reads the same shapes in both views. */
 function InstallationsView({
   data,
-  days,
+  shownDays,
+  period,
 }: {
   data: NonNullable<Analytics["installations"]>;
-  days: number;
+  shownDays: number;
+  /** "last 30d", or the dates of a custom range. */
+  period: string;
 }) {
   const k = data.kpis;
+  const weekly = showWeekly(shownDays);
+  const perDay = data.per_day.map((d) => ({
+    date: d.date,
+    created: d.created,
+    resolved: d.completed,
+  }));
   const exp = data.expected_date;
   // Installations have their own list screen; drill-down there is a separate
   // pass, so these tiles stay non-interactive for now.
@@ -850,8 +835,8 @@ function InstallationsView({
   return (
     <>
       <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-4">
-        <KpiCard label={`Created · ${days}d`} value={k.window_created} hint="New installations logged" />
-        <KpiCard label={`Completed · ${days}d`} value={k.window_completed} hint="Engineer marked done" />
+        <KpiCard label={`Created · ${shownDays}d`} value={k.window_created} hint="New installations logged" />
+        <KpiCard label={`Completed · ${shownDays}d`} value={k.window_completed} hint="Engineer marked done" />
         <KpiCard label="Open now" value={k.open_now} hint="New/Assigned · excludes held · live" />
         <KpiCard label="On hold" value={k.on_hold} hint="Parked — frozen and off the open count" />
         <KpiCard
@@ -873,14 +858,11 @@ function InstallationsView({
       </div>
 
       <div className="mt-6">
-        <ChartCard title="Installations per day" subtitle="Created vs. Completed">
-          <DualLineChart
-            series={data.per_day.map((d) => ({
-              date: d.date,
-              created: d.created,
-              resolved: d.completed,
-            }))}
-          />
+        <ChartCard
+          title={weekly ? "Installations per week" : "Installations per day"}
+          subtitle="Created vs. Completed"
+        >
+          <DualLineChart series={weekly ? countsByWeek(perDay) : perDay} withYear={weekly} />
         </ChartCard>
       </div>
 
@@ -889,8 +871,8 @@ function InstallationsView({
           title="Expected-date adherence"
           subtitle={
             dated === 0
-              ? `No expected dates set on the last ${days}d of installations yet`
-              : `${dated} of ${k.window_created} have a planned date · last ${days}d`
+              ? `No expected dates set on installations yet · ${period}`
+              : `${dated} of ${k.window_created} have a planned date · ${period}`
           }
         >
           <HorizontalBars
@@ -904,7 +886,7 @@ function InstallationsView({
           />
         </ChartCard>
 
-        <ChartCard title="Status breakdown" subtitle={`Created · last ${days}d`}>
+        <ChartCard title="Status breakdown" subtitle={`Created · ${period}`}>
           <HorizontalBars
             rows={INSTALL_STATUS_ORDER.filter((s) => (data.by_status[s] ?? 0) > 0).map((s) => ({
               label: INSTALL_STATUS_LABELS[s] ?? s,
@@ -938,7 +920,7 @@ function InstallationsView({
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ChartCard title="Engineer performance" subtitle={`Assigned vs. completed · avg hours · last ${days}d`}>
+        <ChartCard title="Engineer performance" subtitle={`Assigned vs. completed · avg hours · ${period}`}>
           <table className="w-full text-left text-[12.5px]">
             <thead>
               <tr className="text-[10.5px] uppercase tracking-[0.12em] text-ink-subtle">
@@ -965,7 +947,7 @@ function InstallationsView({
           </table>
         </ChartCard>
 
-        <ChartCard title="By business category" subtitle={`Installations created · last ${days}d`}>
+        <ChartCard title="By business category" subtitle={`Installations created · ${period}`}>
           <HorizontalBars
             rows={data.category_breakdown.slice(0, 10).map((c) => ({
               label: c.category,
@@ -1004,7 +986,14 @@ function ChartCard({
 
 /* -------------------------- Charts (inline SVG) ----------------------- */
 
-function DualLineChart({ series }: { series: { date: string; created: number; resolved: number }[] }) {
+function DualLineChart({
+  series,
+  withYear = false,
+}: {
+  series: { date: string; created: number; resolved: number }[];
+  withYear?: boolean;
+}) {
+  const axisDate = withYear ? fmtIstDate : fmtIstDateShort;
   const width = 720;
   const height = 220;
   const padding = { top: 16, right: 16, bottom: 28, left: 32 };
@@ -1056,7 +1045,7 @@ function DualLineChart({ series }: { series: { date: string; created: number; re
               fontSize={10}
               fill="#737373"
             >
-              {shortDate(d.date)}
+              {axisDate(d.date)}
             </text>
           ) : null
         )}
@@ -1069,7 +1058,14 @@ function DualLineChart({ series }: { series: { date: string; created: number; re
   );
 }
 
-function TrendChart({ points }: { points: { date: string; avg_hours: number | null; count: number }[] }) {
+function TrendChart({
+  points,
+  withYear = false,
+}: {
+  points: { date: string; avg_hours: number | null; count: number }[];
+  withYear?: boolean;
+}) {
+  const axisDate = withYear ? fmtIstDate : fmtIstDateShort;
   const width = 1080;
   const height = 220;
   const padding = { top: 16, right: 16, bottom: 28, left: 36 };
@@ -1130,7 +1126,7 @@ function TrendChart({ points }: { points: { date: string; avg_hours: number | nu
               fill="#3B82F6"
             >
               <title>
-                {shortDate(p.date)}: {p.avg_hours.toFixed(2)}h avg · {p.count} resolved
+                {withYear ? "Week from " : ""}{axisDate(p.date)}: {p.avg_hours.toFixed(2)}h avg · {p.count} resolved
               </title>
             </circle>
           ) : null
@@ -1145,7 +1141,7 @@ function TrendChart({ points }: { points: { date: string; avg_hours: number | nu
               fontSize={10}
               fill="#737373"
             >
-              {shortDate(p.date)}
+              {axisDate(p.date)}
             </text>
           ) : null
         )}
@@ -1409,8 +1405,4 @@ function LegendDot({ color, dashed }: { color: string; dashed?: boolean }) {
       </svg>
     </span>
   );
-}
-
-function shortDate(iso: string): string {
-  return fmtIstDateShort(iso);
 }
