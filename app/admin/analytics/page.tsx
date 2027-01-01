@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/admin-shell";
+import { RepeatBusinesses, type RepeatBusiness } from "@/components/admin/repeat-businesses";
 import { useAuth, API_BASE_URL, isAdminLevel } from "@/lib/auth";
 import { averagesByWeek, canApplyRange, countsByWeek, showWeekly } from "@/lib/analytics-range";
 import { fmtIstDate, fmtIstDateShort } from "@/lib/format-date";
+import { inboxHref } from "@/lib/inbox-link";
 
 type Analytics = {
   window_days: number;
@@ -16,6 +18,9 @@ type Analytics = {
   window_from?: string;
   window_to?: string;
   window_custom?: boolean;
+  // The exact bounds: a trailing window starts part-way through its first day.
+  window_start_at?: string;
+  window_end_at?: string;
   kpis: {
     total_tickets: number;
     open_tickets: number;
@@ -120,12 +125,7 @@ type Analytics = {
     }[];
     category_breakdown: { category: string; total: number }[];
   };
-  repeat_businesses?: {
-    business_name: string;
-    tickets: number;
-    open_now: number;
-    top_product: string;
-  }[];
+  repeat_businesses?: RepeatBusiness[];
 };
 
 const AGING_ORDER = ["0-2d", "3-7d", "8-14d", "15d+"];
@@ -150,17 +150,6 @@ const SERVICE_TYPE_LABELS: Record<string, string> = {
 
 /** ₹ with Indian digit grouping (1,23,456). */
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-/** Build a deep link into the ticket inbox. `label` is echoed in the inbox's
- *  banner so the user can see which slice they clicked through from. */
-function inboxHref(params: Record<string, string | number | undefined>, label: string) {
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") qs.set(k, String(v));
-  }
-  qs.set("label", label);
-  return `/admin/tickets?${qs.toString()}`;
-}
 
 const STATUS_LABELS: Record<string, string> = {
   OPEN: "Open",
@@ -614,50 +603,16 @@ export default function AnalyticsPage() {
                   title="Repeat businesses"
                   subtitle={`2+ tickets · ${period} — several tickets from one site is rarely coincidence`}
                 >
-                  <table className="w-full text-left text-[12.5px]">
-                    <thead>
-                      <tr className="text-[10.5px] uppercase tracking-[0.12em] text-ink-subtle">
-                        <th className="py-2 font-medium">Business</th>
-                        <th className="py-2 font-medium">Most-ticketed product</th>
-                        <th className="py-2 text-right font-medium">Tickets</th>
-                        <th className="py-2 text-right font-medium">Open now</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.repeat_businesses.map((b) => (
-                        <tr key={b.business_name} className="transition-colors hover:bg-surface-raised">
-                          <td className="py-2.5 text-ink">
-                            <Link
-                              href={inboxHref(
-                                { ...win, business_name: b.business_name },
-                                `tickets from ${b.business_name}`
-                              )}
-                              className="hover:underline"
-                            >
-                              {b.business_name}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 text-ink-muted">{b.top_product}</td>
-                          <td className="py-2.5 text-right tabular-nums">{b.tickets}</td>
-                          <td className="py-2.5 text-right tabular-nums">
-                            {b.open_now > 0 ? (
-                              <Link
-                                href={inboxHref(
-                                  { business_name: b.business_name, cohort: "open" },
-                                  `open tickets from ${b.business_name}`
-                                )}
-                                className="text-amber-700 hover:underline"
-                              >
-                                {b.open_now}
-                              </Link>
-                            ) : (
-                              <span className="text-ink-subtle">0</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {/* A new range starts with every business closed. */}
+                  <RepeatBusinesses
+                    key={data.window_start_at}
+                    rows={data.repeat_businesses}
+                    range={
+                      data.window_start_at && data.window_end_at
+                        ? { created_at_from: data.window_start_at, created_at_to: data.window_end_at }
+                        : win
+                    }
+                  />
                 </ChartCard>
               </div>
             )}
