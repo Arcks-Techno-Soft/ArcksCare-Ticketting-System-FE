@@ -9,7 +9,8 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { DashboardViewTabs } from "@/components/admin/dashboard-tabs";
 import { StatusBadge, SeverityBadge, WarrantyBadge, HoldBadge, HoldReason } from "@/components/admin/status-badge";
 import { Input } from "@/components/ui/Field";
-import { fmtIst, fmtIstTime, fmtIstDateDMY, fmtIstDaysAgo } from "@/lib/format-date";
+import { fmtIst, fmtIstDate, fmtIstTime, fmtIstDateDMY, fmtIstDaysAgo } from "@/lib/format-date";
+import { describeDrill, isExactDrill, NO_PRODUCT, readDrill } from "@/lib/inbox-link";
 import { CloseTicketDialog } from "@/components/admin/close-ticket-dialog";
 import { DeleteTicketDialog } from "@/components/admin/delete-ticket-dialog";
 import { LatestNotePopover } from "@/components/admin/latest-note-popover";
@@ -236,25 +237,7 @@ export default function AdminTicketsPage() {
       setFocusRef(snap.openedRef);
       return;
     }
-    const passthrough = [
-      "warranty_status",
-      "service_type",
-      "created_from",
-      "created_to",
-      "cohort",
-      "age_bucket",
-      "payment_state",
-      "business_name",
-      "assigned_engineer_id",
-      "product",
-      "severity",
-      "issue_category",
-    ];
-    const picked: Record<string, string> = {};
-    for (const k of passthrough) {
-      const v = p.get(k);
-      if (v) picked[k] = v;
-    }
+    const picked = readDrill(p);
     // status / on_hold map onto the inbox's own controls so the pills reflect them.
     const status = p.get("status");
     if (status) setStatusFilter(status);
@@ -326,8 +309,11 @@ export default function AdminTicketsPage() {
   // Aggregate counts for the status pills. Note: the status filter is
   // intentionally NOT sent — every pill must show its count regardless of which
   // status is currently selected.
+  const countsSeq = useRef(0);
   const fetchCounts = useCallback(async () => {
+    const seq = ++countsSeq.current;
     const qs = new URLSearchParams();
+    if (isExactDrill(drill)) for (const [k, v] of Object.entries(drill)) qs.set(k, v);
     if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
     // The pills mirror the narrowed list when sorting by business / engineer.
     if (sortBy === "business" && businessValue) qs.set("business_name", businessValue);
@@ -335,6 +321,7 @@ export default function AdminTicketsPage() {
 
     try {
       const res = await authFetch(`${API_BASE_URL}/api/v1/admin/tickets/counts?${qs.toString()}`);
+      if (seq !== countsSeq.current) return; // a newer request has the right filters
       if (!res.ok) {
         // Endpoint missing/unavailable — keep the client-side fallback active.
         setCountsAvailable(false);
@@ -353,7 +340,7 @@ export default function AdminTicketsPage() {
       // Non-fatal: fall back to client-side counts. The list fetch surfaces errors.
       setCountsAvailable(false);
     }
-  }, [authFetch, debouncedSearch, sortBy, businessValue, engineerValue]);
+  }, [authFetch, debouncedSearch, sortBy, businessValue, engineerValue, drill]);
 
   // Refetch on filter or page change. Skeleton only shows during the FIRST
   // load — subsequent fetches leave the current rows in place while loading.
@@ -483,7 +470,18 @@ export default function AdminTicketsPage() {
           {drillLabel && (
             <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl2 border border-amber-300 bg-amber-50 px-4 py-2.5">
               <span className="text-[13px] text-amber-900">
-                Showing <span className="font-medium">{drillLabel}</span> — from Analytics
+                Showing{" "}
+                {isExactDrill(drill) ? (
+                  describeDrill(drill, fmtIstDate).map((f, i) => (
+                    <span key={f.name} className="[overflow-wrap:anywhere]">
+                      {i > 0 && " · "}
+                      {f.name}: <span className="font-medium">{f.value}</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="font-medium">{drillLabel}</span>
+                )}{" "}
+                — from Analytics
               </span>
               <button
                 type="button"
@@ -577,8 +575,18 @@ export default function AdminTicketsPage() {
             {sortBy === "business" && (
               <ChevronSelect
                 aria-label="Filter by business"
-                value={businessValue}
-                onChange={(e) => setBusinessValue(e.target.value)}
+                value={businessValue || drill.business_name || ""}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setBusinessValue(name);
+                  // Replaces the business of an Analytics link, so the banner
+                  // never names a business the list isn't showing.
+                  if (isExactDrill(drill)) {
+                    const rest = { ...drill };
+                    delete rest.business_name;
+                    setDrill(name ? { ...rest, business_name: name } : rest);
+                  }
+                }}
                 className="sm:w-[200px]"
               >
                 <option value="">All businesses</option>
@@ -689,7 +697,7 @@ export default function AdminTicketsPage() {
                       )}
                     </Td>
                     <Td>
-                      <div className="text-ink">{t.product_category}</div>
+                      <div className="text-ink">{t.product_category.trim() || NO_PRODUCT}</div>
                       <div className="font-mono text-[12px] text-ink-subtle">{t.serial_number || "—"}</div>
                     </Td>
                     <Td>
