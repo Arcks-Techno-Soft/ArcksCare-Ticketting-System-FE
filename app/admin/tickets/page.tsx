@@ -447,7 +447,11 @@ export default function AdminTicketsPage() {
         <div className="mb-6">
           <DashboardViewTabs />
         </div>
-        <div className="flex items-end justify-between gap-4 border-b border-line pb-6">
+        <div
+          className={`flex items-end justify-between gap-4 border-b border-line pb-6 ${
+            drillLabel ? "flex-wrap sm:flex-nowrap" : ""
+          }`}
+        >
           <div>
             <p className="text-[12px] uppercase tracking-[0.18em] text-ink-subtle">
               {user.role === "ENGINEER" ? "My work" : "Tickets"}
@@ -468,7 +472,7 @@ export default function AdminTicketsPage() {
           {/* Analytics drill-down banner — shows which slice arrived from the
               dashboard, since the inbox has no controls for warranty/payment. */}
           {drillLabel && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl2 border border-amber-300 bg-amber-50 px-4 py-2.5">
+            <div className="mb-3 flex w-full sm:w-auto flex-wrap items-center gap-3 rounded-xl2 border border-amber-300 bg-amber-50 px-4 py-2.5">
               <span className="text-[13px] text-amber-900">
                 Showing{" "}
                 {isExactDrill(drill) ? (
