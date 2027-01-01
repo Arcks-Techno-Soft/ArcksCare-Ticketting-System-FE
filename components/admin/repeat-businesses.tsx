@@ -53,7 +53,7 @@ export function RepeatBusinesses({
                   <button
                     type="button"
                     aria-expanded={open}
-                    aria-controls={open ? listId : undefined}
+                    aria-controls={open && b.products?.length ? listId : undefined}
                     className="flex items-start gap-1.5 text-left"
                   >
                     <ChevronRight
@@ -78,27 +78,32 @@ export function RepeatBusinesses({
                   )}
                 </td>
               </tr>
+              {open &&
+                (b.products ?? []).map((p, n) => (
+                  // Counts stay under "Tickets". The link covers the whole row.
+                  <tr
+                    key={p.product ?? ""}
+                    id={n === 0 ? listId : undefined}
+                    className="group relative !border-t-0 transition-colors hover:bg-surface-raised"
+                  >
+                    <td className="py-1.5 pl-5">
+                      <Link
+                        href={inboxHref({ ...filters, ...productParams(p.product) }, label)}
+                        className="text-ink-muted [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:text-ink group-hover:underline"
+                      >
+                        {p.product ?? NO_PRODUCT}
+                      </Link>
+                    </td>
+                    <td className="py-1.5 pl-3 text-right tabular-nums text-ink-muted">{p.tickets}</td>
+                    <td />
+                  </tr>
+                ))}
               {open && (
-                <tr id={listId}>
+                <tr className="!border-t-0">
                   <td colSpan={3} className="pb-3 pl-5 pt-1">
-                    <ul aria-label={`Products of ${b.business_name}`}>
-                      {(b.products ?? []).map((p) => (
-                        <li key={p.product ?? ""}>
-                          <Link
-                            href={inboxHref({ ...filters, ...productParams(p.product) }, label)}
-                            className="group flex items-baseline justify-between gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-surface-raised"
-                          >
-                            <span className="text-ink-muted [overflow-wrap:anywhere] group-hover:text-ink group-hover:underline">
-                              {p.product ?? NO_PRODUCT}
-                            </span>
-                            <span className="tabular-nums text-ink">{p.tickets}</span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
                     <Link
                       href={inboxHref(filters, label)}
-                      className="mt-1 inline-block px-2 py-1 text-[12px] text-ink-subtle underline-offset-2 hover:text-ink hover:underline"
+                      className="text-[12px] text-ink-subtle underline-offset-2 hover:text-ink hover:underline"
                     >
                       View all tickets →
                     </Link>
