@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/admin-shell";
 import { useAuth, API_BASE_URL, isAdminLevel } from "@/lib/auth";
+import { averagesByWeek, canApplyRange, countsByWeek, showWeekly } from "@/lib/analytics-range";
 import { fmtIstDate, fmtIstDateShort } from "@/lib/format-date";
 
 type Analytics = {
@@ -254,6 +255,7 @@ export default function AnalyticsPage() {
       ? `${fmtIstDate(data.window_from)} – ${fmtIstDate(data.window_to)}`
       : null;
   const period = customDates ?? `last ${shownDays}d`;
+  const weekly = showWeekly(shownDays);
 
   return (
     <AdminShell>
@@ -347,7 +349,7 @@ export default function AnalyticsPage() {
                 />
                 <button
                   type="button"
-                  disabled={!draftFrom || !draftTo || draftFrom > draftTo}
+                  disabled={!canApplyRange(draftFrom, draftTo)}
                   onClick={() => {
                     setRange({ from: draftFrom, to: draftTo });
                     setShowCustom(false);
@@ -662,8 +664,15 @@ export default function AnalyticsPage() {
 
             {/* Tickets per day + Status breakdown */}
             <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <ChartCard title="Tickets per day" subtitle="Created vs. Resolved" className="lg:col-span-2">
-                <DualLineChart series={data.tickets_per_day} />
+              <ChartCard
+                title={weekly ? "Tickets per week" : "Tickets per day"}
+                subtitle="Created vs. Resolved"
+                className="lg:col-span-2"
+              >
+                <DualLineChart
+                  series={weekly ? countsByWeek(data.tickets_per_day) : data.tickets_per_day}
+                  withYear={weekly}
+                />
               </ChartCard>
 
               <ChartCard title="Status breakdown" subtitle={`Created · ${period}`}>
@@ -682,10 +691,13 @@ export default function AnalyticsPage() {
             {/* Resolution trend */}
             <div className="mt-6">
               <ChartCard
-                title="Average resolution time trend"
-                subtitle={`Hours · ${shownDays} day window · only days with resolutions appear in the curve`}
+                title={`Average resolution time trend${weekly ? " per week" : ""}`}
+                subtitle={`Hours · ${shownDays} day window · only ${weekly ? "weeks" : "days"} with resolutions appear in the curve`}
               >
-                <TrendChart points={data.resolution_trend} />
+                <TrendChart
+                  points={weekly ? averagesByWeek(data.resolution_trend) : data.resolution_trend}
+                  withYear={weekly}
+                />
               </ChartCard>
             </div>
 
@@ -855,6 +867,12 @@ function InstallationsView({
   period: string;
 }) {
   const k = data.kpis;
+  const weekly = showWeekly(shownDays);
+  const perDay = data.per_day.map((d) => ({
+    date: d.date,
+    created: d.created,
+    resolved: d.completed,
+  }));
   const exp = data.expected_date;
   // Installations have their own list screen; drill-down there is a separate
   // pass, so these tiles stay non-interactive for now.
@@ -885,14 +903,11 @@ function InstallationsView({
       </div>
 
       <div className="mt-6">
-        <ChartCard title="Installations per day" subtitle="Created vs. Completed">
-          <DualLineChart
-            series={data.per_day.map((d) => ({
-              date: d.date,
-              created: d.created,
-              resolved: d.completed,
-            }))}
-          />
+        <ChartCard
+          title={weekly ? "Installations per week" : "Installations per day"}
+          subtitle="Created vs. Completed"
+        >
+          <DualLineChart series={weekly ? countsByWeek(perDay) : perDay} withYear={weekly} />
         </ChartCard>
       </div>
 
@@ -1016,7 +1031,14 @@ function ChartCard({
 
 /* -------------------------- Charts (inline SVG) ----------------------- */
 
-function DualLineChart({ series }: { series: { date: string; created: number; resolved: number }[] }) {
+function DualLineChart({
+  series,
+  withYear = false,
+}: {
+  series: { date: string; created: number; resolved: number }[];
+  withYear?: boolean;
+}) {
+  const axisDate = withYear ? fmtIstDate : fmtIstDateShort;
   const width = 720;
   const height = 220;
   const padding = { top: 16, right: 16, bottom: 28, left: 32 };
@@ -1068,7 +1090,7 @@ function DualLineChart({ series }: { series: { date: string; created: number; re
               fontSize={10}
               fill="#737373"
             >
-              {shortDate(d.date)}
+              {axisDate(d.date)}
             </text>
           ) : null
         )}
@@ -1081,7 +1103,14 @@ function DualLineChart({ series }: { series: { date: string; created: number; re
   );
 }
 
-function TrendChart({ points }: { points: { date: string; avg_hours: number | null; count: number }[] }) {
+function TrendChart({
+  points,
+  withYear = false,
+}: {
+  points: { date: string; avg_hours: number | null; count: number }[];
+  withYear?: boolean;
+}) {
+  const axisDate = withYear ? fmtIstDate : fmtIstDateShort;
   const width = 1080;
   const height = 220;
   const padding = { top: 16, right: 16, bottom: 28, left: 36 };
@@ -1142,7 +1171,7 @@ function TrendChart({ points }: { points: { date: string; avg_hours: number | nu
               fill="#3B82F6"
             >
               <title>
-                {shortDate(p.date)}: {p.avg_hours.toFixed(2)}h avg · {p.count} resolved
+                {withYear ? "Week from " : ""}{axisDate(p.date)}: {p.avg_hours.toFixed(2)}h avg · {p.count} resolved
               </title>
             </circle>
           ) : null
@@ -1157,7 +1186,7 @@ function TrendChart({ points }: { points: { date: string; avg_hours: number | nu
               fontSize={10}
               fill="#737373"
             >
-              {shortDate(p.date)}
+              {axisDate(p.date)}
             </text>
           ) : null
         )}
@@ -1421,8 +1450,4 @@ function LegendDot({ color, dashed }: { color: string; dashed?: boolean }) {
       </svg>
     </span>
   );
-}
-
-function shortDate(iso: string): string {
-  return fmtIstDateShort(iso);
 }
